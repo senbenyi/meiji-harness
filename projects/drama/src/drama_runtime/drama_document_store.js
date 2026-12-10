@@ -398,27 +398,6 @@ export class ProjectDocumentStore {
     }
     return result;
   }
-  async saveRules(id, stage, value, { previous } = {}) {
-    if (
-      !value ||
-      Object.values(value).some(
-        (text) => typeof text !== "string" || text.length > 10000,
-      )
-    )
-      throw new TypeError("每个动作补充规则最多10000字符");
-    return this.mutate(id, (document) => {
-      const node = projectNodeStates(document)[stage];
-      if (!node) throw new TypeError("未知步骤");
-      if (!node.rules) throw new TypeError("此步骤不使用模型补充规则");
-      if(node.rules.book)throw new TypeError('规则已按条管理，请通过规则管理修改');
-      if (JSON.stringify(node.rules) !== JSON.stringify(previous))
-        throw Object.assign(new Error("规则已被修改"), {
-          code: "EDIT_CONFLICT",
-        });
-      node.rules = value;
-      return document;
-    });
-  }
   async changeRules(id,stage,command,defaults){
     return this.mutate(id,document=>{
       const node=projectNodeStates(document)[stage];if(!node?.rules)throw new TypeError('此步骤不使用模型规则');

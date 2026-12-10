@@ -16,12 +16,10 @@ test('新存储只保存V3文档，10MiB原稿外置且短剧JSON不含正文副
  await assert.rejects(store.readArtifact(p.basic_info.id,p.source.revisions[0].file_ref,{start:0,end:16001}),/最多16000/)
 })
 
-test('程序步骤拒绝保存模型规则，文本补充规则仍可保存且不引入执行状态缓存',async t=>{
- const {store}=await fixture(t),p=await store.create({name:'按类型保存状态'}),rules={spec:'保留原著，核对正文'}
- await assert.rejects(store.saveRules(p.basic_info.id,'source_analysis',rules,{previous:undefined}),/不使用模型补充规则/)
- const next=await store.saveRules(p.basic_info.id,'script_adaptation',rules,{previous:projectNodeStates(p).script_adaptation.rules})
- assert.deepEqual(projectNodeStates(next).script_adaptation.rules,rules);assert.equal(Object.hasOwn(projectNodeStates(next).source_analysis,'rules'),false)
- assert.equal(Object.hasOwn(projectNodeStates(next).script_adaptation,'last_execution'),false)
+test('程序步骤没有模型规则，模型步骤新建时规则为空且不引入执行状态缓存',async t=>{
+ const {store}=await fixture(t),p=await store.create({name:'按类型保存状态'})
+ assert.deepEqual(projectNodeStates(p).script_adaptation.rules,{});assert.equal(Object.hasOwn(projectNodeStates(p).source_analysis,'rules'),false)
+ assert.equal(Object.hasOwn(projectNodeStates(p).script_adaptation,'last_execution'),false)
 })
 
 test('原稿人工修改创建新版本，旧来源文件及引用保持不变',async t=>{

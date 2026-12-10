@@ -32,14 +32,14 @@ export class ProductionService {
   async rules(project,stage){
    const settings=projectNodeStates(project)?.[stage]?.rules
    if(!settings)throw new TypeError('此步骤不使用模型规则')
-   const book=settings.book||await defaultRuleBook(stage,settings.spec)
+   const book=settings.book||await defaultRuleBook(stage)
    return {book,effective:freezeRuleSet({book}).rule_set,saved:Boolean(settings.book),review_mode:textStages.includes(stage)?'model':'manual'}
   }
   async changeRules(project,stage,command){
    return this.projects.writes.run(async()=>{
     const current=await this.projects.documents.read(project.basic_info.id),settings=projectNodeStates(current)?.[stage]?.rules
     if(!settings)throw new TypeError('此步骤不使用模型规则')
-    const defaults=settings.book||await defaultRuleBook(stage,settings.spec)
+    const defaults=settings.book||await defaultRuleBook(stage)
     const next=await this.projects.documents.changeRules(project.basic_info.id,stage,command,defaults)
     return this.rules(next,stage)
    })
@@ -96,7 +96,6 @@ export class ProductionService {
   async confirm(document,stage){if(!nodeBoxes[stage])throw new TypeError('未知制作步骤');await nodeBoxes[stage].confirm?.call(this,document);await this.images.validate(document)}
   async manual(ctx,command){
     const {projects}=this,id=ctx.task.metadata.project_id,stage=command.stage||command.node_type||'project';ctx.signal.throwIfAborted()
-    if(command.kind==='rules')return {next:await projects.documents.saveRules(id,stage,command.value,{previous:command.previousValue})}
     if(command.kind==='confirm_stage')return {next:await projects.documents.mutate(id,async p=>{ctx.signal.throwIfAborted();if(projectNodeStates(p)[stage].product_revision!==command.expected_revision)throw Object.assign(new Error('产物已变化，请刷新后确认'),{code:'EDIT_CONFLICT'});await this.confirm(p,stage);ctx.signal.throwIfAborted();projectNodeStates(p)[stage].status='confirmed';projectNodeStates(p)[stage].reason='人工检查确认';projectNodeStates(p)[stage].opinion='';return p})}
 
     const box=nodeBoxes[manualStage(command)];if(!box?.manual)throw new TypeError('未知人工操作');return box.manual.call(this,ctx,command)

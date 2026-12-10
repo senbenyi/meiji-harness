@@ -65,8 +65,8 @@ test('初始化保持原稿，画幅尺寸正确且实例之间互不污染', ()
   assert.equal(model.origin_script, '  原稿\r\n内容  ');
   assert.equal(model.data.video_delivery.data.delivery.settings.width, 1920);
   assert.equal(model.data.video_delivery.data.delivery.settings.height, 1080);
-  model.data.script_adaptation.state.rules.spec = '本项目规则';
-  assert.equal(empty().data.script_adaptation.state.rules.spec, '');
+  model.data.script_adaptation.state.rules.book = { revision: 0, generate: [], review: [] };
+  assert.deepEqual(empty().data.script_adaptation.state.rules, {});
   assert.throws(() => empty({ aspect_ratio: '2:1' }), { code: 'INVALID_PROJECT_DOCUMENT' });
   assert.throws(() => empty({ title: ' ' }), { code: 'INVALID_PROJECT_DOCUMENT' });
 });

@@ -6,7 +6,7 @@ const object=properties=>({type:'object',properties,required:Object.keys(propert
 const published={...object({revision:{type:'integer',minimum:1},text,enabled:{type:'boolean'},order:version}),required:['revision','text','enabled']}
 const item={...object({id:{type:'string',minLength:1},revision:{type:'integer',minimum:1},text,published:{oneOf:[published,{type:'null'}]},removed:{type:'boolean'}}),required:['id','revision','text','published']}
 export const ruleBookSchema=object({revision:version,generate:{type:'array',items:item},review:{type:'array',items:item}})
-export const nodeRulesSchema={...object({spec:text,book:ruleBookSchema}),required:['spec']}
+export const nodeRulesSchema={...object({book:ruleBookSchema}),required:[]}
 const conflict=()=>Object.assign(new Error('规则版本已变化，请刷新后重新确认'),{code:'EDIT_CONFLICT'})
 export function assertRuleBook(book){
  validateDocumentSchema(ruleBookSchema,book)

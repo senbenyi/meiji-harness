@@ -96,12 +96,13 @@ test('上下文、JSON文件和全文读取使用同一项目业务视图，不�
  assert.deepEqual(JSON.parse(body),value);assert.doesNotMatch(body,/internal-checkpoint|internal-author-task/)
 })
 
-test('已有任务的旧冻结规则仍按原版本执行，不替换为新规则组',async()=>{
+test('已有任务按自己冻结的规则执行，不替换为之后的新规则',async()=>{
  const f=runtime({required:false}),current=await freezeTaskBasis('script_adaptation',confirmedSettings('NEW_GENERATE','NEW_REVIEW'))
- const old={version:2,spec:'OLD_COMMON',author:'OLD_AUTHOR',reviewer:'OLD_REVIEWER',budget:current.budget,contracts:current.contracts,target:current.target}
- f.files.set('artifacts/old-rules.json',JSON.stringify(old));f.ctx.task.metadata.rule_snapshot_ref='artifacts/old-rules.json'
- const generated=await f.turn([call('remember',{note:'查看冻结任务'})]);assert.match(generated.request.messages[0].content,/OLD_COMMON/);assert.match(generated.request.messages[0].content,/OLD_AUTHOR/);assert.doesNotMatch(generated.request.messages[0].content,/NEW_GENERATE|NEW_REVIEW/)
- const reviewed=await f.turn([call('remember',{note:'旧审核'})],{action:'review',candidateRef:'artifacts/candidate.json'});assert.match(reviewed.request.messages[0].content,/OLD_REVIEWER/);assert.doesNotMatch(reviewed.request.messages[0].content,/OLD_AUTHOR|NEW_REVIEW/)
+ const frozen=await freezeTaskBasis('script_adaptation',confirmedSettings('OLD_GENERATE','OLD_REVIEW'))
+ f.files.set('artifacts/old-rules.json',JSON.stringify(frozen));f.ctx.task.metadata.rule_snapshot_ref='artifacts/old-rules.json'
+ f.snapshot.script_adaptation.state.rules=confirmedSettings('NEW_GENERATE','NEW_REVIEW');assert.notDeepEqual(current.action_rules,frozen.action_rules)
+ const generated=await f.turn([call('remember',{note:'查看冻结任务'})]);assert.match(generated.request.messages[0].content,/OLD_GENERATE/);assert.doesNotMatch(generated.request.messages[0].content,/NEW_GENERATE|NEW_REVIEW/)
+ const reviewed=await f.turn([call('remember',{note:'旧审核'})],{action:'review',candidateRef:'artifacts/candidate.json'});assert.match(reviewed.request.messages[0].content,/OLD_REVIEW/);assert.doesNotMatch(reviewed.request.messages[0].content,/OLD_GENERATE|NEW_REVIEW/)
 })
 
 test('首轮提供当前动作规则、短单元与契约，固定资料不再通过工具读取',async()=>{
@@ -159,14 +160,14 @@ for(const action of ['generate','review','revise'])test(`${action}分页直读�
 test('故事分段与改编规划均直接读取原件，解析正文不能替代',async()=>{
  const f=runtime(),derived='解析中保存的正文';f.snapshot.source_analysis.chapters[0].body=derived
  f.unit.source_spans[0].end=derived.length
- f.snapshot.script_adaptation={state:{opinion:'',rules:{spec:'本短剧规则：保留营帐。'}}}
+ f.snapshot.script_adaptation={state:{opinion:'',rules:confirmedSettings('本短剧规则：保留营帐。')}}
  const r=await f.turn([call('read_source',{start:0,end:derived.length})],{stage:'script_adaptation'})
  assert.equal(JSON.parse(r.stored.messages.at(-1).content).body,f.files.get('sources/original.txt').slice(0,derived.length))
 })
 
 for(const action of ['generate','review','revise'])test(`故事分段${action}必须完整读原件，解析快照不能替代`,async()=>{
  const f=runtime(),story={title:'营帐',chapters:[{title:'开场',scenes:[{location:'营帐',time:'日',interior_exterior:'内景',body:'张飞走入营帐，说：“来战！”'}]}]}
- f.snapshot.script_adaptation={state:{opinion:'',rules:{spec:'本短剧规则：保留营帐。'}}}
+ f.snapshot.script_adaptation={state:{opinion:'',rules:confirmedSettings('本短剧规则：保留营帐。')}}
  f.files.set('artifacts/candidate.json',JSON.stringify(story))
  const options={stage:'script_adaptation',action,...(action==='generate'?{}:{candidateRef:'artifacts/candidate.json'})}
  await f.turn([call('read_context',{pointer:'/source_analysis/chapters'})],options)
@@ -312,7 +313,7 @@ test('剧本全文模式按所选模型上限提示篇幅、强制提交并按�
 test('剧本指定章输入带章序号、目录与越界说明；规则保存为空时明确不得自补',async()=>{
  const material={chapter_number:2,chapter_index:[{number:1,title:'起'},{number:2,title:'承'}],instruction:'只改当前章，越界报告upstream_issue'}
  const f=runtime({required:false,material});f.unit.context_mode='complete';f.unit.chapter_id='chapter_two'
- f.snapshot.script_adaptation.state.rules={spec:'',book:{revision:1,generate:[],review:[]}}
+ f.snapshot.script_adaptation.state.rules={book:{revision:1,generate:[],review:[]}}
  const r=await f.turn([],{action:'revise',candidateRef:'artifacts/candidate.json'})
  const catalog=JSON.parse(r.request.messages[1].content)
  assert.deepEqual(catalog.input.scope,{target:'chapter',chapter_number:2,chapter_index:material.chapter_index,instruction:material.instruction})
@@ -341,7 +342,7 @@ test('输入超过所选模型可用上限时调用前停止，输出超过单�
 
 test('从未保存规则的短剧直接使用本地默认规则',async()=>{
  const f=runtime({required:false});f.unit.context_mode='complete'
- f.snapshot.script_adaptation.state.rules={spec:''}
+ f.snapshot.script_adaptation.state.rules={}
  const r=await f.turn([call('submit_candidate',{output:candidate})])
  const catalog=JSON.parse(r.request.messages[1].content)
  assert.match(catalog.input.rules,/分章/);assert.doesNotMatch(r.request.messages[0].content,/未配置已确认规则/)

@@ -29,9 +29,7 @@
       "product_revision": 0,
       "opinion": "",
       "reason": "",
-      "rules": {
-        "spec": ""
-      },
+      "rules": {},
       "checkpoint": null,
       "chapter_reviews": []
     }
@@ -89,9 +87,7 @@
       "product_revision": 0,
       "opinion": "",
       "reason": "",
-      "rules": {
-        "spec": ""
-      },
+      "rules": {},
       "checkpoint": null
     },
     "asset_preparation": {
@@ -99,9 +95,7 @@
       "product_revision": 0,
       "opinion": "",
       "reason": "",
-      "rules": {
-        "spec": ""
-      }
+      "rules": {}
     },
     "reference_binding": {
       "status": "empty",
@@ -120,9 +114,7 @@
       "product_revision": 0,
       "opinion": "",
       "reason": "",
-      "rules": {
-        "spec": ""
-      },
+      "rules": {},
       "checkpoint": null
     },
     "video_render": {
@@ -130,9 +122,7 @@
       "product_revision": 0,
       "opinion": "",
       "reason": "",
-      "rules": {
-        "spec": ""
-      }
+      "rules": {}
     },
     "editing": {
       "status": "empty",

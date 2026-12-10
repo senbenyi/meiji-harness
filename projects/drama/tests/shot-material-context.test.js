@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {prepareUnit,applyCandidate} from '../src/node_box/shot_design/runtime/pipeline.js'
 import {modelTurn} from '../src/node_box/shared/agent/model_loop.js'
 import {fixture,call,reply,defaultAuthor} from './helpers/production-fixture.js'
+import {confirmedSettings} from './helpers/rule-fixture.js'
 import {outputContract,parseCandidate} from '../src/node_box/shared/agent/contracts.js'
 
 test('分镜单元冻结完整资料和图片引用，下一单元看到新资产，历史输入不变',async()=>{
@@ -38,7 +39,7 @@ async function completeTurn({action='review',material={segment:{body:'本段正�
  const files=new Map([['artifacts/candidate.json',JSON.stringify(candidate)]]),ctx={signal:new AbortController().signal,task:{metadata:{project_id:'p_one',snapshot_ref:'artifacts/snapshot.json'}},step:{id:'step',metadata:{}},previousResults:[],recordPrompt:()=>{},recordHttp:()=>{}}
  const projects={documents:{readArtifact:async(id,ref)=>Buffer.from(files.get(ref)),writeArtifact:async(id,body)=>{const ref=`artifacts/trace_${files.size}.json`;files.set(ref,body);return ref}},records:{http:{record:async()=>{}}}}
  const unit={id:'unit',kind:'shots',context_mode:'complete',read_refs:readRefs,source_spans:sourceSpans,material}
- const snapshot={basic_info:{output_language:'zh-CN'},node_states:{shot_design:{opinion:'',rules:{spec:'本短剧规则：保留营帐。'}}},source:{revisions:[]},source_analysis:{chapters:[],source_revision_id:null}}
+ const snapshot={basic_info:{output_language:'zh-CN'},node_states:{shot_design:{opinion:'',rules:confirmedSettings('本短剧规则：保留营帐。')}},source:{revisions:[]},source_analysis:{chapters:[],source_revision_id:null}}
  let request
  const result=await modelTurn({ctx,projects,unit,unitRef:'artifacts/unit.json',snapshot,stage:'shot_design',action,candidateRef:action==='generate'?undefined:'artifacts/candidate.json',models:{read:async()=>({text:{model:'mock'}})},validate:async()=>{},client:{turn:async input=>{request=input;return reply(output?[call(action==='review'?'submit_review':'submit_candidate',{output})]:[])}}})
  return {request,result,catalog:JSON.parse(request.messages[1].content),trace:JSON.parse(files.get(result.trace.file_ref))}

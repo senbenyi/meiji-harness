@@ -24,9 +24,7 @@
     "product_revision": "当前产物版本",
     "opinion": "用户要求",
     "reason": "执行结果",
-    "rules": {
-      "spec": "补充创作规格"
-    },
+    "rules": {},
     "checkpoint": "检查点或null",
     "chapter_reviews": "已通过审核的章节id/title/scenes快照；仅用于核对审核覆盖"
   }

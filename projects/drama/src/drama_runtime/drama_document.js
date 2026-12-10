@@ -401,7 +401,7 @@ export function createProjectDocument({
           product_revision: 0,
           opinion: "",
           reason: "",
-          ...(stage.kind !== 'program' ? { rules: { spec: "" } } : {}),
+          ...(stage.kind !== 'program' ? { rules: {} } : {}),
           ...(stage.kind === 'ai' ? { checkpoint: null } : {}),
         },
       ]),

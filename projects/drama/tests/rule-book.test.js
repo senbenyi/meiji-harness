@@ -39,29 +39,23 @@ test('整份保存的任一分组无效、并发或所见正文变化时全部�
  assert.throws(()=>changeRuleBook(saved,command),{code:'EDIT_CONFLICT'})
 })
 
-test('各节点本地默认规则启动即生效，既有补充只导入草稿，清空不恢复默认',async()=>{
+test('各节点本地默认规则启动即生效，清空不恢复默认',async()=>{
  for(const stage of ['script_adaptation','shot_design','video_prompt','asset_preparation','video_render']){
-  const book=await defaultRuleBook(stage,'用户原补充')
+  const book=await defaultRuleBook(stage)
   assert.ok(book.generate.length>1);assert.ok(book.review.length>1)
-  assert.ok([...book.generate.slice(0,-1),...book.review.slice(0,-1)].every(row=>row.published?.enabled))
-  assert.equal(book.generate.at(-1).text,'用户原补充');assert.equal(book.review.at(-1).text,'用户原补充')
-  assert.equal(book.generate.at(-1).published,null);assert.equal(book.review.at(-1).published,null)
-  const unsaved=await frozenRules(stage,{spec:'用户原补充'}),defaults=await frozenRules(stage,{spec:''})
-  assert.equal(unsaved.rule_set.generate.length,book.generate.length-1);assert.doesNotMatch(unsaved.action_rules.generate,/用户原补充/)
-  assert.ok(defaults.action_rules.generate.length>0);assert.ok(defaults.action_rules.review.length>0)
+  assert.ok([...book.generate,...book.review].every(row=>row.published?.enabled))
+  const unsaved=await frozenRules(stage,{})
+  assert.equal(unsaved.rule_set.generate.length,book.generate.length);assert.ok(unsaved.action_rules.review.length>0)
   assert.deepEqual(freezeRuleSet({book}).rule_set,unsaved.rule_set)
  }
- const settings={spec:'也不能恢复',book:{revision:1,generate:[],review:[]}}
+ const settings={book:{revision:1,generate:[],review:[]}}
  assert.deepEqual(freezeRuleSet(settings).rule_set,{generate:[],review:[]})
 })
 
-test('默认规格与既有编号/列表规则分别成条，不把整段列表放进一个编辑框',async()=>{
- const book=await defaultRuleBook('video_prompt','1. 用户第一条\n2. 用户第二条\n\n- 用户第三条\n- 用户第四条')
- assert.deepEqual(book.generate.slice(-4).map(r=>r.text),['用户第一条','用户第二条','用户第三条','用户第四条'])
- assert.deepEqual(book.review.slice(-4).map(r=>r.text),book.generate.slice(-4).map(r=>r.text))
+test('默认规格按段落与列表分别成条，不把整段列表放进一个编辑框',async()=>{
+ const book=await defaultRuleBook('video_prompt')
  for(const key of ['subject_definitions','summary以','retention_analysis','detailed_description'])assert.ok(book.generate.some(r=>r.text.startsWith(key)))
- assert.ok([...book.generate,...book.review].filter(r=>r.text.startsWith('用户')).every(r=>r.published===null))
- assert.ok([...book.generate,...book.review].filter(r=>!r.text.startsWith('用户')).every(r=>r.published?.enabled))
+ assert.ok([...book.generate,...book.review].every(r=>r.published?.enabled&&!/^\s*(?:[-*]|\d+[.、])\s/.test(r.text)))
 })
 
 test('保存只是草稿，确认绑定正文版本，编辑生效规则保留旧版直到重新确认',()=>{
@@ -114,7 +108,7 @@ test('规则HTTP需要面板标识，只能按条操作，GET不改写旧数据�
  const beforeBulk=await f.project(),bulk={action:'replace_groups',expected_revision:saved.book.revision,documents:{generate:'1. 整份生成新稿',review:'1. 整份审核新稿'},expected_documents:{generate:ruleDocument(saved.book.generate),review:ruleDocument(saved.book.review)}}
  assert.equal((await post({...bulk,documents:{...bulk.documents,review:'1. '+'长'.repeat(10001)}})).status,422);assert.deepEqual(await f.project(),beforeBulk)
  const bulkResponse=await post(bulk);assert.equal(bulkResponse.status,200);const bulkSaved=await bulkResponse.json();assert.equal(bulkSaved.book.revision,saved.book.revision+1);assert.equal(bulkSaved.book.generate[0].text,'整份生成新稿');assert.equal(bulkSaved.book.review[0].text,'整份审核新稿');assert.equal(bulkSaved.effective.generate[0].text,row.text)
- const current=await f.project();await assert.rejects(f.projects.documents.saveRules(f.context.projectId,'script_adaptation',{spec:'覆盖'},{previous:current.script_adaptation.state.rules}),/按条管理/)
+ const current=await f.project();assert.equal(f.projects.documents.saveRules,undefined)
  const second=await f.projects.documents.create({name:'另一个短剧'});assert.equal(second.script_adaptation.state.rules.book,undefined)
 })
 

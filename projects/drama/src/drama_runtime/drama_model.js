@@ -108,7 +108,7 @@ export function createDramaModel({ id: projectId, title, aspect_ratio = '9:16', 
     return [key, {
       id: schema.properties.id.const, type: schema.properties.type.const, data: products[key],
       state: { status: 'empty', ...(properties.product_revision ? { product_revision: 0 } : {}), opinion: '', reason: '',
-        ...(properties.rules ? { rules: { spec: '' } } : {}),
+        ...(properties.rules ? { rules: {} } : {}),
         ...(properties.checkpoint ? { checkpoint: null } : {}),
         ...(properties.chapter_reviews ? { chapter_reviews: [] } : {}),
       },

@@ -77,7 +77,6 @@ test('产物编辑保存携带原版本，失败保留输入且不会修改只�
 
 test('规则管理仅整体编辑与保存，无逐条清单或复杂说明，支持键盘返回',async t=>{
  const {dom,root}=fixture(t),p=createProjectDocument({id:'p_rules',name:'规则项目'}),state={documentStage:'script_adaptation'};
- p.script_adaptation.state.rules.spec='仅补充规则';
  const book=confirmedSettings(['完整生成规则\n<script>只作文本</script>','第二条生成规则'],'独立审核规则').book;let reads=0;
  const view=createProjectDocumentView(root,{project:p,state,request:async path=>{assert.equal(path,'production-rules?stage=script_adaptation');reads++;return {book}}});t.after(()=>view.dispose());
  [...root.querySelectorAll('button')].find(b=>b.textContent==='规则管理').click();await tick();
@@ -135,7 +134,7 @@ test('两组整份编辑后一次请求保存并一起生效',async t=>{
 });
 
 test('规则管理加载失败可重试，不能以旧补充规则冒充已确认规则',async t=>{
- const {root}=fixture(t),p=createProjectDocument({id:'p_rules_error',name:'规则重试'});p.script_adaptation.state.rules.spec='仅补充规则';let attempt=0;
+ const {root}=fixture(t),p=createProjectDocument({id:'p_rules_error',name:'规则重试'});let attempt=0;
  const view=createProjectDocumentView(root,{project:p,request:async()=>{if(++attempt===1)throw new Error('加载失败');return {book:confirmedSettings('完整生成','完整审核').book}}});t.after(()=>view.dispose());
  [...root.querySelectorAll('button')].find(b=>b.textContent==='规则管理').click();await tick();
  assert.match(root.querySelector('[role=alert]').textContent,/加载失败/);assert.doesNotMatch(root.textContent,/仅补充规则/);

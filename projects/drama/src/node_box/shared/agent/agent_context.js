@@ -9,7 +9,7 @@ export async function buildAgentContext({ctx,projects,unit,unitRef,snapshot,snap
   const projectId=ctx.task.metadata.project_id,phase=ctx.step.metadata.phase||ctx.step.id
   const prior=ctx.previousResults.filter(row=>row.result?.trace?.phase===phase)
   const basis=ctx.task.metadata.rule_snapshot_ref?JSON.parse((await projects.documents.readArtifact(projectId,ctx.task.metadata.rule_snapshot_ref)).toString()):await freezeTaskBasis(stage,projectNodeStates(snapshot)[stage].rules)
-  const rules=basis.version>=3?basis.action_rules[action]:basis.spec+'\n\n## 共用角色指令\n'+(action==='review'?basis.reviewer:basis.author)
+  const rules=basis.action_rules[action]
   if(prior.length>=basis.budget.max_turns)throw Object.assign(new Error('本动作读取/提交已达40轮上限，可从检查点继续'),{code:'MODEL_TURN_LIMIT'})
   const traces=[]
   for(const row of prior)traces.push(JSON.parse((await projects.documents.readArtifact(projectId,row.result.trace.file_ref)).toString()))
