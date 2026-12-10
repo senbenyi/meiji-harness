@@ -31,7 +31,7 @@ test('通用执行器不包含阶段产物分支，故事复核与素材/视频�
   const source=await readFile(new URL(`../src/node_box/shared/production/${file}.js`,import.meta.url),'utf8')
   assert.doesNotMatch(source,/story_audit|stage\s*===\s*['"]|node_type\s*===\s*['"]|planAssets|arrangeClips|buildTimeline/)
  }
- for(const kind of ['image_import','image_select','voice_extract'])assert.equal(manualStage({kind}),'asset_preparation')
+ for(const kind of ['image_import','image_select','image_remove','voice_extract'])assert.equal(manualStage({kind}),'asset_preparation')
  for(const kind of ['video_import','video_select','video_reject'])assert.equal(manualStage({kind}),'video_render')
  assert.equal(manualStage({kind:'audio_import',role:'track'}),'editing');assert.equal(manualStage({kind:'audio_import',role:'voice'}),'asset_preparation')
 })

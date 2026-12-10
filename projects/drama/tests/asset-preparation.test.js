@@ -15,11 +15,11 @@ test('出图提示词只含名称与文字定义，按名称说明参考图，�
  const robe={...base('cloth_1','玄色短打','玄色粗布短衣'),group_key:''},staff=base('prop_1','哨棒','齐眉木棒')
  const look={...base('look_1','打虎装','赶路装束'),character_id:'char_1',clothing_ids:['cloth_1'],prop_ids:['prop_1'],hair_and_makeup:'束发'}
  const prompt=assetPrompt({kind:'character_looks',asset:look,related:{character,clothing:[robe],props:[staff]},references:[{image_id:'img_a',subjects:[{kind:'characters',name:'武松'}]}],rules:'规则正文',memory:'记忆正文',instruction:'偏写实'})
- assert.equal(prompt,'单人全身像，画面中只有一个人，正面站立，表情自然，纯色干净背景。\n人物造型「打虎装」：赶路装束。\n这个人是：武松（高大健壮）\n身穿：玄色短打（玄色粗布短衣）\n随身携带：哨棒（齐眉木棒）\n发型与妆容：束发\n\n参照第1张参考图中人物「武松」的样子，成图仍是一幅单一对象的完整画面。\n\n用户要求：偏写实\n\n规则正文\n\n记忆正文')
+ assert.equal(prompt,'单人全身像，画面中只有一个人，正面站立，表情自然，纯色干净背景。外貌年龄与描述的岁数一致。\n人物造型「打虎装」：赶路装束。\n这个人是：武松（高大健壮）\n身穿：玄色短打（玄色粗布短衣）\n随身携带：哨棒（齐眉木棒）\n发型与妆容：束发\n\n参照第1张参考图中人物「武松」的样子，成图仍是一幅单一对象的完整画面。\n\n用户要求：偏写实\n\n规则正文\n\n记忆正文')
  assert.doesNotMatch(prompt,/char_1|cloth_1|prop_1|look_1|img_a|image_ids|selected_image_id|voice|artifacts|[{}"]/)
  const person=assetPrompt({kind:'characters',asset:character})
  assert.match(assetPrompt({kind:'characters',asset:base('c','武大郎/大郎','矮小')}),/人物「武大郎」：矮小。$/,'斜杠别名只用主名')
- assert.equal(person,'单人全身像，画面中只有一个人，正面站立，表情自然，纯色干净背景，只穿贴身的素色打底衣裤，便于之后更换各套服装。\n人物「武松」：高大健壮。')
+ assert.equal(person,'单人全身像，画面中只有一个人，正面站立，表情自然，纯色干净背景，只穿贴身的素色打底衣裤，便于之后更换各套服装。外貌年龄与描述的岁数一致。\n人物「武松」：高大健壮。')
  assert.doesNotMatch(person,/裸/)
  const scene=assetPrompt({kind:'scenes',asset:{...base('scene_1','景阳冈','山林。'),layout:'山道蜿蜒',entrances:'北侧山口',landmarks:'青石'}})
  assert.equal(scene,'一处空无一人的环境全景，单幅完整画面，光线自然。\n场景「景阳冈」：山林。\n空间布局：山道蜿蜒\n出入口：北侧山口\n固定地标：青石')
@@ -57,7 +57,7 @@ test('真实出图使用精简提示词；进行中显示生成中与排队中�
  const states=f.projects.assetImageStates(id);assert.deepEqual(Object.keys(states),[scene.id]);assert.equal(states[scene.id].status,'failed');assert.match(states[scene.id].reason,/测试图片服务失败/)
  const prompts=[];f.models.generateImage=async input=>{prompts.push(input);return original(input)}
  await f.run('asset_preparation');assert.deepEqual(f.projects.assetImageStates(id),{})
- assert.equal(prompts.length,2,'只有一套造型时不出基础人物图');assert.match(prompts[0].prompt,/^一处空无一人的环境全景，单幅完整画面，光线自然。\n场景「营帐」：营帐内部。/);assert.match(prompts[1].prompt,/^单人全身像，画面中只有一个人，正面站立，表情自然，纯色干净背景。\n人物造型「张飞战袍定妆」/)
+ assert.equal(prompts.length,2,'只有一套造型时不出基础人物图');assert.match(prompts[0].prompt,/^一处空无一人的环境全景，单幅完整画面，光线自然。\n场景「营帐」：营帐内部。/);assert.match(prompts[1].prompt,/^单人全身像，画面中只有一个人，正面站立，表情自然，纯色干净背景。外貌年龄与描述的岁数一致。\n人物造型「张飞战袍定妆」/)
  assert.match(prompts[1].prompt,/这个人是：张飞（魁梧勇猛）\n身穿：战袍（深色战袍）/);assert.match(prompts[0].prompt,/一幅完整的单幅画面，主体居中/);assert.doesNotMatch(prompts[0].prompt,/单人|服装|道具|造型/,'场景图的提示词不提其他类别')
  for(const row of prompts)assert.doesNotMatch(row.prompt,/fixture_zhang|fixture_tent|image_ids|selected_image_id|voice_profile|提交当前动作/)
  assert.equal((await f.project()).node_states.asset_preparation.status,'confirmed')

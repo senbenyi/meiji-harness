@@ -33,8 +33,8 @@ test('冻结项目业务视图完整保留业务字段和文件引用，不暴�
  const p=createProjectDocument({id:'p',name:'快照'}),before=structuredClone(p)
  p.script_adaptation.state.checkpoint={task_id:'secret-author-task'}
  const view=projectBusinessView(p)
- for(const key of Object.keys(p).filter(k=>k!=='node_states'&&k!=='script_adaptation'&&k!=='image_basis'))assert.deepEqual(view[key],p[key])
- assert.equal(view.image_basis,undefined)
+ for(const key of Object.keys(p).filter(k=>k!=='node_states'&&k!=='script_adaptation'&&k!=='image_basis'&&k!=='asset_retention'))assert.deepEqual(view[key],p[key])
+ assert.equal(view.image_basis,undefined);assert.equal(view.asset_retention,undefined)
  assert.equal(view.node_states,undefined);assert.equal(view.script_adaptation.state,undefined)
  view.basic_info.name='模型局部对象';assert.deepEqual(p.basic_info,before.basic_info)
  assert.equal(p.script_adaptation.state.checkpoint.task_id,'secret-author-task')

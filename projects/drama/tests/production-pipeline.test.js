@@ -68,6 +68,9 @@ test('共享图片立即落库、跨短剧绑定、非法图片/悬空ID和活�
  const asset={id:'prop_test',name:'蛇矛',description:'固定长矛',image_ids:[],selected_image_id:null}
  await f.edit({kind:'product',stage:'asset_preparation',expected_revision:0,value:{...p.asset_library,props:[asset]}})
  await f.edit({kind:'image_select',stage:'asset_preparation',target_id:asset.id,image_id:image.id});assert.equal((await f.project()).asset_library.props[0].selected_image_id,image.id)
+ await f.edit({kind:'image_remove',stage:'asset_preparation',target_id:asset.id,image_id:image.id});let removed=(await f.project()).asset_library.props[0];assert.deepEqual([removed.image_ids,removed.selected_image_id],[[],null]);assert.equal(f.production.images.list().total,1,'图片库保留文件')
+ await assert.rejects(f.edit({kind:'image_remove',stage:'asset_preparation',target_id:asset.id,image_id:image.id}),/该素材没有这张图片/)
+ await f.edit({kind:'image_select',stage:'asset_preparation',target_id:asset.id,image_id:image.id})
  const created=await f.projects.create({name:'复用图库'},{sessionId:f.context.sessionId,requestId:'second-project'}),other={sessionId:created.session_id,projectId:created.project_id},p2=(await f.projects.snapshot(created.session_id)).project
  await f.projects.edit({kind:'product',stage:'asset_preparation',expected_revision:0,value:{...p2.asset_library,props:[{...asset,id:'prop_other'}]}},other)
  await f.projects.edit({kind:'image_select',stage:'asset_preparation',target_id:'prop_other',image_id:image.id},other);assert.equal(f.production.images.list().total,1)

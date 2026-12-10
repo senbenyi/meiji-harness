@@ -395,6 +395,9 @@ test('人物造型紧跟所属人物展示并写明服装道具，人物卡片�
  assert.match(cards[1].textContent,/造型：上朝/);assert.match(cards[1].querySelector('.production-look-parts').textContent,/所属人物：巴比堪；服装：官服；道具：手杖/);assert.match(cards[2].querySelector('.production-look-parts').textContent,/服装：便服$/)
  const lines=[...cards[0].querySelectorAll('.production-character-look-line')];assert.deepEqual(lines.map(line=>line.textContent),['造型1：上朝，上朝；服装：官服（cloth_a）；道具：手杖（prop_a）','造型2：居家，居家；服装：便服（cloth_b）']);assert.deepEqual(lines.map(line=>line.dataset.lookId),['look_a','look_b'])
  assert.equal(cards[0].children[1].textContent,'用于故事的稳定定义');assert.equal(cards[0].children[2],lines[0],'造型行紧跟在人物描述下方');assert.doesNotMatch(cards[0].textContent,/共 2 套造型/);assert.equal(cards[1].querySelector('.production-character-look-line'),null)
+const gallery=cards[0].querySelector('.production-look-gallery');assert.equal(gallery.querySelector('h5').textContent,'巴比堪·造型图（2 套）')
+ assert.deepEqual([...gallery.querySelectorAll('.production-look-row > figure')].map(f=>[f.dataset.lookId,f.querySelector('figcaption').textContent,!!f.querySelector('img')]),[['look_a','造型1：上朝',false],['look_b','造型2：居家',false]])
+ assert.equal(cards[1].querySelector('.production-look-gallery'),null)
 assert.ok([...cards[0].querySelectorAll('button')].some(b=>b.textContent==='AI生成基础图'))
  ;[...cards[0].querySelectorAll('button')].find(b=>b.textContent==='AI生成基础图和全部造型（3 张）').click();await tick()
  assert.equal(submitted.character_id,'character_private');assert.equal(submitted.regenerate,false);assert.equal(submitted.target_id,undefined)
@@ -451,4 +454,23 @@ test('资产设定按人物/服装/道具/场景分tab展示，键盘切换且�
  assert.deepEqual([...root.querySelectorAll('.production-asset-group-title,.production-card h4')].map(node=>node.textContent),['武松','皂布衫','青云宗弟子','宗门道袍','宗门礼服','通用服装','蓑衣'])
  view.update(structuredClone(p));assert.equal(root.querySelector('.production-asset-tabs [aria-selected=true]').dataset.assetKind,'clothing')
  assert.equal([...root.querySelectorAll('button')].some(b=>b.textContent==='人工检查确认'),false)
+})
+
+test('人物造型图一排：选用图优先，否则取最新候选并标注张数',async t=>{
+ const {root}=fixture(t),p=shotListProject()
+ const asset=(id,name,image_ids=[],selected_image_id=null)=>({id,name,description:name,image_ids,selected_image_id,character_id:'character_private',clothing_ids:[],prop_ids:[],hair_and_makeup:''})
+ p.asset_library.character_looks=[asset('look_a','上朝',['img_1','img_2']),asset('look_b','居家',['img_3','img_4'],'img_3')]
+ const view=createProjectDocumentView(root,{project:p,state:{documentStage:'asset_preparation'}});t.after(()=>view.dispose())
+ const figures=[...root.querySelectorAll('[data-asset-id=character_private] .production-look-figure')]
+ assert.deepEqual(figures.map(f=>[f.querySelector('img').getAttribute('src').match(/img_\d/)[0],f.querySelector('figcaption').textContent]),[['img_2','造型1：上朝（2 张候选）'],['img_3','造型2：居家']])
+})
+
+test('素材候选图与人物造型图一排的图片右上角有删除图标，发送 image_remove',async t=>{
+ const {root}=fixture(t),p=shotListProject(),sent=[]
+ p.asset_library.character_looks=[{id:'look_a',name:'上朝',description:'上朝',image_ids:['img_1','img_2'],selected_image_id:'img_1',character_id:'character_private',clothing_ids:[],prop_ids:[],hair_and_makeup:''}]
+ const view=createProjectDocumentView(root,{project:p,state:{documentStage:'asset_preparation'},save:async value=>{sent.push(value);return p}});t.after(()=>view.dispose())
+ const look=root.querySelector('[data-asset-id=look_a]'),removes=[...look.querySelectorAll('.production-image-strip .production-image-remove')]
+ assert.deepEqual(removes.map(b=>[b.getAttribute('aria-label'),b.parentElement.className,!!b.querySelector('svg'),b.previousElementSibling.className]),[['删除图片','production-image-frame',true,'production-image-thumbnail'],['删除图片','production-image-frame',true,'production-image-thumbnail']])
+ await removes[1].onclick();assert.deepEqual(sent.at(-1),{kind:'image_remove',stage:'asset_preparation',target_id:'look_a',image_id:'img_2'})
+ await root.querySelector('[data-asset-id=character_private] .production-look-figure .production-image-remove').onclick();assert.deepEqual(sent.at(-1),{kind:'image_remove',stage:'asset_preparation',target_id:'look_a',image_id:'img_1'})
 })

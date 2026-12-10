@@ -44,6 +44,9 @@
   "image_basis": {
     "items": []
   },
+  "asset_retention": {
+    "ids": []
+  },
   "shot_design": {
     "shots": []
   },

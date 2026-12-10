@@ -121,6 +121,8 @@ const productSchemas = {
   }),
   // 图片生成时所依据的资产文字定义，仅用于提示“描述已改，旧图可能需要重出”，不阻断流程。
   image_basis: object({ items: array(object({ image_id: id, definition: string() })) }),
+  // 资产设定已不再收录、但仍被现有分镜引用而暂时保留的资产；分镜保存后自动清理。
+  asset_retention: object({ ids: array(id) }),
   shot_design: object({
     shots: array(
       object({
@@ -357,6 +359,7 @@ export function createProjectDocument({
       character_looks: [],
     },
     image_basis: { items: [] },
+    asset_retention: { ids: [] },
     shot_design: { shots: [] },
     clip_arrangement: { clips: [] },
     video_prompt: { items: [] },

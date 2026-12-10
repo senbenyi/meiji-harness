@@ -16,12 +16,12 @@ export function relatedAssets(project,kind,asset){
 /** 目标对象的文字定义：一句本类别的正面构图说明加名称与描述，只写要出现在画面里的内容。既写入提示词，也记录为该图片的生成依据。 */
 export function assetDefinition({kind,asset,related={}}){
  const named=`${kindNames[kind]}「${mainName(asset.name)}」`,text=value=>value?value.replace(/[。.\s]+$/,'')+'。':''
- if(kind==='characters')return `单人全身像，画面中只有一个人，正面站立，表情自然，纯色干净背景，只穿贴身的素色打底衣裤，便于之后更换各套服装。\n${named}：${text(asset.description)}`
+ if(kind==='characters')return `单人全身像，画面中只有一个人，正面站立，表情自然，纯色干净背景，只穿贴身的素色打底衣裤，便于之后更换各套服装。外貌年龄与描述的岁数一致。\n${named}：${text(asset.description)}`
  if(kind==='clothing')return `一套服装的单品展示，纯色干净背景，画面中只有这一套衣服。\n${named}：${text(asset.description)}${asset.group_key?`这是${asset.group_key}统一穿着的样式。`:''}`
  if(kind==='props')return `单件物品的静物展示，纯色干净背景，画面中只有这一件物品。\n${named}：${text(asset.description)}`
  if(kind==='scenes')return [`一处空无一人的环境全景，单幅完整画面，光线自然。\n${named}：${text(asset.description)}`,line('空间布局',asset.layout),line('出入口',asset.entrances),line('固定地标',asset.landmarks)].filter(Boolean).join('\n')
  return [
-  `单人全身像，画面中只有一个人，正面站立，表情自然，纯色干净背景。\n${named}：${text(asset.description)}`,
+  `单人全身像，画面中只有一个人，正面站立，表情自然，纯色干净背景。外貌年龄与描述的岁数一致。\n${named}：${text(asset.description)}`,
   line('这个人是',related.character?define(related.character):''),
   line('身穿',(related.clothing||[]).map(define).join('；')),
   line('随身携带',(related.props||[]).map(define).join('；')),

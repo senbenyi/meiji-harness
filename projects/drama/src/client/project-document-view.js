@@ -29,6 +29,7 @@ const labels={empty:'未开始',partial:'未完成',draft:'待核对',confirmed:
 function workflowStatus(node,stage,active,execution){
  if(active?.task?.node_type===stage)return {tone:'pending',label:'执行中',running:true}
  if(execution?.status==='failed')return {tone:'error',label:'执行失败'}
+ if(node.status==='rejected'&&node.reason.startsWith('已作废'))return {tone:'error',label:'已作废'}
  if(node.status==='rejected'||execution?.status==='rejected')return {tone:'error',label:'未通过'}
  if(node.status==='confirmed')return {tone:'complete',label:stage==='asset_preparation'?'已通过':labels.confirmed}
  if(execution?.status==='cancelled')return {tone:'pending',label:'已停止'}

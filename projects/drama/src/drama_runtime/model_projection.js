@@ -63,6 +63,7 @@ export function projectBusinessView(snapshot){
   const project=structuredClone(snapshot)
   delete project.node_states
   delete project.image_basis
+  delete project.asset_retention
   for(const value of Object.values(project))if(value&&typeof value==='object'&&!Array.isArray(value)&&Object.hasOwn(value,'state')&&Object.hasOwn(value,'data'))delete value.state
   if(project.script_adaptation)delete project.script_adaptation.state
   return project

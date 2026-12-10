@@ -1,4 +1,5 @@
 import {readScript} from '../../../shared/text/script.js'
+import {pruneRetained} from '../../asset_design/runtime/pipeline.js'
 import {projectNodeStates} from '../../../shared/production/production_stages.js'
 import {uid} from '../../shared/production/execution_support.js'
 import {upsert} from '../../../shared/text/source.js'
@@ -45,6 +46,7 @@ export function applyCandidate(next,unit,output,files={}){
     if(new Set(output.shots.map(s=>s.id)).size!==output.shots.length||new Set(output.shots.map(s=>s.sequence)).size!==output.shots.length)throw new TypeError('全篇镜头ID和sequence必须唯一')
     const normalized=output.shots.map(shot=>({...shot,revision:(existing.find(s=>s.id===shot.id)?.revision||0)+1,script_revision:projectNodeStates(next).script_adaptation.product_revision}))
     next.shot_design.shots=normalized.sort((a,b)=>a.sequence-b.sequence).map((shot,index)=>({...shot,sequence:index+1}))
+    pruneRetained(next)
 }
 export async function prepareText(projects,project,input){
  if(projectNodeStates(project).script_adaptation.status!=='confirmed'||!project.script_adaptation.data.chapters.length)throw new TypeError('请先确认完整改编剧本')
@@ -59,12 +61,17 @@ export async function currentCandidate(projects,projectId,unit,project){
  for(const look of project.asset_library.character_looks.filter(l=>ids.has(l.id)))for(const id of [look.character_id,...look.clothing_ids,...look.prop_ids])ids.add(id)
  return {assets:Object.fromEntries(Object.entries(project.asset_library).map(([kind,rows])=>[kind,rows.filter(row=>ids.has(row.id))])),shots}
 }
+/** 资产设定当前收录的资产：不含暂留的旧资产及指向它们的造型。 */
+export function currentAssets(project){
+ const retained=new Set(project.asset_retention.ids)
+ return Object.fromEntries(Object.entries(project.asset_library).map(([kind,rows])=>[kind,rows.filter(row=>!retained.has(row.id)&&!(kind==='character_looks'&&[row.character_id,...row.clothing_ids,...row.prop_ids].some(id=>retained.has(id))))]))
+}
 /** 开始时冻结完整剧本正文与资产设定，生成、审核和修订共用同一份资料。 */
 export async function prepareUnit(ctx,project,unit){
  const script=await readScript(this.projects.documents,project)
  if(!script.chapters.length)throw new TypeError('完整剧本不存在')
  ctx.signal.throwIfAborted()
- const prepared={...unit,context_mode:'complete',material:{script:{title:script.title,chapters:script.chapters.map(({title,scenes})=>({title,scenes}))},assets:assetView(project.asset_library)}}
+ const prepared={...unit,context_mode:'complete',material:{script:{title:script.title,chapters:script.chapters.map(({title,scenes})=>({title,scenes}))},assets:assetView(project.asset_library,currentAssets(project))}}
  const unitRef=await this.projects.documents.writeArtifact(project.basic_info.id,JSON.stringify(prepared),{extension:'json'})
  return {unit:prepared,unitRef}
 }

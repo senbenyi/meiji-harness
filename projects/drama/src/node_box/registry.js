@@ -34,4 +34,4 @@ export const nodeBoxes=Object.freeze({
 })
 if(projectStages.length!==Object.keys(nodeBoxes).length||projectStages.some(stage=>!nodeBoxes[stage.id]))throw new TypeError('制作盒子与阶段目录不一致')
 
-export function manualStage(command){if(['image_import','image_select','voice_extract'].includes(command.kind)||command.kind==='audio_import'&&command.role!=='track')return 'asset_preparation';if(['video_import','video_select','video_reject'].includes(command.kind))return 'video_render';if(command.kind==='regenerate_subtitles'||command.kind==='audio_import'&&command.role==='track')return 'editing';return null}
+export function manualStage(command){if(['image_import','image_select','image_remove','voice_extract'].includes(command.kind)||command.kind==='audio_import'&&command.role!=='track')return 'asset_preparation';if(['video_import','video_select','video_reject'].includes(command.kind))return 'video_render';if(command.kind==='regenerate_subtitles'||command.kind==='audio_import'&&command.role==='track')return 'editing';return null}

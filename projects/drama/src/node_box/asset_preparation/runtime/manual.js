@@ -5,6 +5,15 @@ import {writeFile,readFile} from 'node:fs/promises'
 import {join} from 'node:path'
 const commandMedia=(args,signal)=>mediaCommand('ffmpeg',args,{signal})
 export async function manual(ctx,command){const {projects}=this,id=ctx.task.metadata.project_id;
+// 从素材移除一张候选图；图片库文件保留，可再「从图片库选用」找回。
+if(command.kind==='image_remove'){
+      const next=await projects.documents.mutate(id,p=>{ctx.signal.throwIfAborted();const asset=findAsset(p,command.target_id).asset
+        if(!asset.image_ids.includes(command.image_id))throw new TypeError('该素材没有这张图片')
+        asset.image_ids=asset.image_ids.filter(imageId=>imageId!==command.image_id);if(asset.selected_image_id===command.image_id)asset.selected_image_id=null
+        const held=new Set(Object.values(p.asset_library).flat().flatMap(row=>row.image_ids));p.image_basis.items=p.image_basis.items.filter(row=>held.has(row.image_id))
+        p.node_states.asset_preparation.product_revision++;Object.assign(p.node_states.asset_preparation,preparationState(p));return p})
+      return {next,result:{removed_image_id:command.image_id}}
+    }
 if(['image_import','image_select'].includes(command.kind)){
       const project=await projects.documents.read(id);findAsset(project,command.target_id)
       const image=command.kind==='image_import'?await this.images.put(Buffer.from(command.base64||'','base64'),{signal:ctx.signal}):this.images.get(command.image_id)

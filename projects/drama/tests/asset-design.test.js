@@ -1,12 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {compileCandidate,applyCandidate,prepareText,sceneLocations,candidateView} from '../src/node_box/asset_design/runtime/pipeline.js'
-import {prepareText as prepareShots,applyCandidate as applyShots} from '../src/node_box/shot_design/runtime/pipeline.js'
+import {compileCandidate,applyCandidate,prepareText,sceneLocations,candidateView,pruneRetained} from '../src/node_box/asset_design/runtime/pipeline.js'
+import {prepareText as prepareShots,applyCandidate as applyShots,currentAssets as shotAssets} from '../src/node_box/shot_design/runtime/pipeline.js'
 import {outputContract,parseCandidate} from '../src/node_box/shared/agent/contracts.js'
 import {createProjectDocument,assertProjectDocument} from '../src/drama_runtime/drama_document.js'
 import {projectStages} from '../src/shared/production/production_stages.js'
 import {fixture} from './helpers/production-fixture.js'
 
+const shotMaterial=p=>shotAssets(p),currentAssets=p=>({assets:Object.fromEntries(['props'].map(kind=>[kind,p.asset_library[kind].filter(row=>!p.asset_retention.ids.includes(row.id))]))})
 const asset=(id,name)=>({id,name,description:'描述',image_ids:[],selected_image_id:null})
 function project(){
  const p=createProjectDocument({id:'p_assets',name:'资产设定'})
@@ -50,12 +51,26 @@ test('同名资产保留ID、图片与声线，新增分配ID，未列出且未�
  assert.equal(candidateView(next,compiled).assets.character_looks,undefined)
 })
 
-test('仍被造型或镜头引用的资产不能删除或改名，错误说明名称和引用位置',()=>{
- const p=project();p.asset_library.character_looks=[{...asset('look','竹筐造型'),character_id:'wusong',clothing_ids:[],prop_ids:['basket'],hair_and_makeup:''}]
- const compiled=compileCandidate({},p,{assets:definitions()})
- assert.throws(()=>applyCandidate(structuredClone(p),{},compiled),/仍被引用.*道具“竹筐”（造型“竹筐造型”）/)
- const kept=compileCandidate({},p,{assets:{...definitions(),props:[{name:'竹筐',description:'竹编背筐'}]}}),next=structuredClone(p);applyCandidate(next,{},kept)
- assert.equal(next.asset_library.props[0].id,'basket');assert.equal(next.asset_library.character_looks[0].prop_ids[0],'basket')
+test('未再收录但仍被现有分镜引用的旧资产暂时保留，无用旧造型随之删除；分镜重新保存后自动清理',()=>{
+ const p=project(),look=(id,name,props)=>({...asset(id,name),character_id:'wusong',clothing_ids:[],prop_ids:props,hair_and_makeup:''})
+ p.asset_library.props.push(asset('cup','茶碗'),asset('stick','哨棒'))
+ p.asset_library.character_looks=[look('look_used','行路装',['basket']),look('look_idle','闲置装',['cup'])]
+ const shot=prop=>({sequence:1,scene_id:'hall',characters:[{character_id:'wusong',look_id:'look_used'}],props:prop?[{prop_id:prop,holder_character_id:null}]:[],beats:[{dialogues:[{speaker_id:'wusong'}]}]})
+ p.shot_design.shots=[shot('stick')]
+ const next=structuredClone(p);applyCandidate(next,{},compileCandidate({},p,{assets:definitions()}))
+ assert.deepEqual(next.asset_library.props.map(row=>row.id),['basket','stick'],'被镜头或镜头所用造型引用的保留，无引用的茶碗删除')
+ assert.deepEqual(next.asset_retention.ids,['basket','stick']);
+ assert.equal(next.node_states.shot_design.status,'rejected');assert.match(next.node_states.shot_design.reason,/^已作废：资产设定重新生成后，1个镜头（1）引用的资产已不再收录/)
+assert.deepEqual(next.asset_library.character_looks.map(row=>row.id),['look_used'])
+ assert.equal(next.asset_library.characters.length,2)
+ const view=shotMaterial(next);assert.deepEqual(view.props,[]);assert.deepEqual(view.character_looks,[],'指向暂留资产的造型不提供给分镜');assert.equal(view.characters.length,2)
+ assert.deepEqual(currentAssets(next).assets.props,[],'修改与审核只看当前收录的资产')
+ next.shot_design.shots=[{...shot(),characters:[{character_id:'wusong',look_id:null}]}];pruneRetained(next)
+ assert.deepEqual(next.asset_library.props,[]);assert.deepEqual(next.asset_retention.ids,[]);assert.deepEqual(next.asset_library.character_looks,[])
+ const again=structuredClone(p);applyCandidate(again,{},compileCandidate({},p,{assets:{...definitions(),props:[{name:'竹筐',description:'竹编背筐'}]}}))
+ assert.deepEqual(again.asset_retention.ids,['stick'],'重新收录的资产不算暂留')
+ const clean=structuredClone(p);clean.shot_design.shots=[shot()];clean.node_states.shot_design.status='confirmed';applyCandidate(clean,{},compileCandidate({},p,{assets:{...definitions(),props:[{name:'竹筐',description:'竹编背筐'}]}}))
+ assert.equal(clean.node_states.shot_design.status,'confirmed','没有镜头受影响时分镜状态不变')
 })
 
 test('资产设定依赖已确认剧本；分镜依赖资产设定，分镜新增道具服装在资产设定中列名且不改变状态',async()=>{

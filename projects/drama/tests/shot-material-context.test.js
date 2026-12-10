@@ -9,7 +9,7 @@ import {outputContract,parseCandidate} from '../src/node_box/shared/agent/contra
 test('分镜单元冻结完整剧本与资产设定，下一单元看到新资产，历史输入不变',async()=>{
  const files=new Map([['artifacts/body.txt','本段完整定稿正文。'],['artifacts/continuity.txt','本段结尾持物与人物位置。']]),reads=[]
  const projects={documents:{readArtifact:async(id,ref)=>{reads.push(ref);return Buffer.from(files.get(ref))},writeArtifact:async(id,body)=>{const ref=`artifacts/unit_${files.size}.json`;files.set(ref,body);return ref}}}
- const ctx={signal:new AbortController().signal},project={basic_info:{id:'p_one'},shot_design:{shots:[]},script_adaptation:{state:{product_revision:1},data:{title:'完整剧本',chapters:[{id:'chapter_one',title:'开场',scenes:[{scene_number:1,location:'营帐',time:'日',interior_exterior:'内景',body:'artifacts/body.txt'}]}]}},asset_library:{characters:[{id:'char_1',name:'人物',description:'稳定特征',image_ids:['img_existing'],selected_image_id:'img_existing',voice_profile:{description:'低沉'}}],character_looks:[],scenes:[],clothing:[],props:[]}}
+ const ctx={signal:new AbortController().signal},project={basic_info:{id:'p_one'},asset_retention:{ids:[]},shot_design:{shots:[]},script_adaptation:{state:{product_revision:1},data:{title:'完整剧本',chapters:[{id:'chapter_one',title:'开场',scenes:[{scene_number:1,location:'营帐',time:'日',interior_exterior:'内景',body:'artifacts/body.txt'}]}]}},asset_library:{characters:[{id:'char_1',name:'人物',description:'稳定特征',image_ids:['img_existing'],selected_image_id:'img_existing',voice_profile:{description:'低沉'}}],character_looks:[],scenes:[],clothing:[],props:[]}}
  const unit={id:'unit_1',kind:'shots',context_mode:'complete'}
  const before=structuredClone({project,unit}),first=await prepareUnit.call({projects},ctx,project,unit)
  assert.deepEqual({project,unit},before);assert.deepEqual(reads,['artifacts/body.txt'])
@@ -25,7 +25,7 @@ test('分镜单元冻结完整剧本与资产设定，下一单元看到新资�
 
 test('全篇候选按顺序替换旧镜头',()=>{
  const shot=(id,sequence)=>({id,sequence,revision:1,beats:[]})
- const project={asset_library:{},script_adaptation:{state:{product_revision:1}},shot_design:{shots:[shot('old_1',1),shot('old_2',2)]}}
+ const project={asset_library:{},asset_retention:{ids:[]},script_adaptation:{state:{product_revision:1}},shot_design:{shots:[shot('old_1',1),shot('old_2',2)]}}
  const output={assets:{},shots:[shot('new_2',2),shot('old_1',1)]},before=structuredClone(output)
  applyCandidate(project,{},output);assert.deepEqual(project.shot_design.shots.map(s=>[s.id,s.sequence]),[['old_1',1],['new_2',2]])
  assert.equal(project.shot_design.shots[0].revision,2);assert.deepEqual(output,before)
