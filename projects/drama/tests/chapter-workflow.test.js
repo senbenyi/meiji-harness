@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {fixture,defaultAuthor,reply,call} from './helpers/production-fixture.js'
+import {fixture,defaultAuthor,reply,call,submittedChapters} from './helpers/production-fixture.js'
 import {freezeTaskBasis} from '../src/node_box/shared/agent/task_basis.js'
 import {confirmedSettings} from './helpers/rule-fixture.js'
 import {parseCandidate} from '../src/node_box/shared/agent/contracts.js'
@@ -91,7 +91,7 @@ test('修订预算耗尽保持候选与失败事实，不标记完成',async t=>
   if(catalog.stage!=='script_adaptation')return message
   for(const tool of message.tool_calls||[]){
    if(tool.function.name==='submit_review')return reply([call('submit_review',{output:{status:'content_issue',issues:[{location:'chapters[0]',evidence:'张飞走进营帐',reason:'仍缺少明确动作',suggestion:'继续补充动作'}],suggestions:[]}})])
-   if(tool.function.name==='submit_candidate'){const args=JSON.parse(tool.function.arguments);args.output.chapters[0].scenes[0].body+='版本'+(++version);tool.function.arguments=JSON.stringify(args)}
+   if(tool.function.name==='submit_candidate'){const args=JSON.parse(tool.function.arguments);submittedChapters(args.output)[0].scenes[0].body+='版本'+(++version);tool.function.arguments=JSON.stringify(args)}
   }
   return message
  }})
@@ -108,7 +108,7 @@ test('定向修改误提交整稿先被校验拒绝，修复格式后只保存�
   if(catalog.unit.chapter_id)for(const tool of message.tool_calls||[]){
    if(tool.function.name!=='submit_candidate')continue
    if(!bad){bad=true;tool.function.arguments=JSON.stringify({output:{title:'越界整稿',chapters:[{title:'其他章',scenes:[{location:'营帐',time:'日',interior_exterior:'外景',body:'错误覆盖'}]}]}})}
-   else assert.deepEqual((await context.projects.documents.read(catalog.project_id)).script_adaptation.data,before)
+   else assert.deepEqual((await context.projects.documents.read(f.context.projectId)).script_adaptation.data,before)
   }
   return message
  }})
@@ -117,4 +117,12 @@ test('定向修改误提交整稿先被校验拒绝，修复格式后只保存�
  const after=(await f.project()).script_adaptation.data
  assert.equal(after.title,before.title);assert.deepEqual(after.chapters[0],before.chapters[0]);assert.deepEqual(after.chapters[2],before.chapters[2])
  assert.ok(detail.steps.some(step=>step.result?.trace?.activities.some(activity=>activity.status==='failed')))
+})
+
+test('剧本改编不提供人工检查确认，只能由审核覆盖全部章节后确认',async t=>{
+ const f=await fixture(t,{author:chaptersAuthor});await f.run('script_adaptation')
+ const p=await f.project()
+ await f.projects.documents.mutate(f.context.projectId,doc=>{doc.script_adaptation.state.status='draft';return doc})
+ await assert.rejects(f.edit({kind:'confirm_stage',stage:'script_adaptation',expected_revision:p.script_adaptation.state.product_revision}),/不提供人工确认/)
+ assert.equal((await f.project()).script_adaptation.state.status,'draft')
 })

@@ -40,6 +40,7 @@ export function nodeDataFormats(stage){
     return {generate:result,review:{type:'manual',description:'按节点业务规则人工检查或选用媒体，不使用文本模型审核报告。'},revise:structuredClone(result)}
   }
   let data=writableSchema(source)
+  for(const key of target.omit||[]){delete data.properties[key];data.required=data.required.filter(name=>name!==key)}
   if(target.content)data=object({[target.content]:data})
   const related=Object.fromEntries(Object.entries(target.related||{}).map(([key,path])=>[key,writableSchema(schemaAt(path))]))
   if(Object.keys(related).length)data=object({...related,...data.properties})
@@ -47,7 +48,8 @@ export function nodeDataFormats(stage){
   if(target.chapter)result.chapter={type:'json',schema:writableSchema(source.properties[target.chapter].items)}
   if(target.partialArray){
     const item=data.properties[target.partialArray].items,name=target.partialArray.replace(/s$/,''),position=name+'_number'
-    result.revise.schema=object({...related,[name+'_updates']:array(object({[position]:integer,[name]:item})),[name+'_additions']:array(item),[name+'_removals']:array(object({[position]:integer,reason:{type:'string',minLength:1}})),[name+'_order']:array(integer)})
+    const kept=Object.fromEntries(Object.entries(data.properties).filter(([key])=>key!==target.partialArray))
+    result.revise.schema=object({...kept,[name+'_updates']:array(object({[position]:integer,[name]:item})),[name+'_additions']:array(item),[name+'_removals']:array(object({[position]:integer,reason:{type:'string',minLength:1}})),[name+'_order']:array(integer)})
   }
   return result
 }

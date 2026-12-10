@@ -36,7 +36,7 @@ test('各类型只调用自己的模型；图片/视频失败续接保留已完�
   let result=await service.run('asset_preparation',{}, {...f.context,requestId:randomUUID()}),detail=await service.wait(result.group_id);assert.equal(detail.status,'failed');assert.equal(f.production.images.list().total,1)
   const imageCount=f.requests.filter(r=>r.path==='/images/generations').length
   models.generateImage=original.image;detail=await f.run('asset_preparation',{resume_of:result.group_id});assert.equal(f.requests.filter(r=>r.path==='/images/generations').length,imageCount+1,'续接只补未完成图片');assert.ok(!detail.steps.some(s=>['generate','review','revise'].includes(s.kind)))
-  let p=await f.project();for(const key of ['scenes','character_looks'])for(const asset of p.asset_library[key])await f.edit({kind:'image_select',stage:'asset_preparation',target_id:asset.id,image_id:asset.image_ids[0]});p=await f.project();await f.edit({kind:'confirm_stage',stage:'asset_preparation',expected_revision:projectNodeStates(p).asset_preparation.product_revision})
+  let p=await f.project();for(const key of ['scenes','character_looks'])for(const asset of p.asset_library[key])await f.edit({kind:'image_select',stage:'asset_preparation',target_id:asset.id,image_id:asset.image_ids[0]});p=await f.project();assert.equal(projectNodeStates(await f.project()).asset_preparation.status,'confirmed')
   models.generateImage=forbidden('图片');await f.run('reference_binding');await f.run('clip_arrangement')
   service.textClient=original.text;await f.run('video_prompt');service.textClient={turn:forbidden('文本')}
   let videoCalls=0;models.generateVideo=async args=>{if(++videoCalls===2)throw new Error('第二段视频模拟失败');return original.video(args)}

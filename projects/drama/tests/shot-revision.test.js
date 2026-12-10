@@ -5,9 +5,9 @@ import {parseCandidate} from '../src/node_box/shared/agent/contracts.js'
 import {fixture,defaultAuthor,call,reply} from './helpers/production-fixture.js'
 
 const assets=()=>({characters:[],clothing:[],props:[],scenes:[],character_looks:[]})
-const patch=()=>({assets:assets(),shot_updates:[],shot_additions:[],shot_removals:[],shot_order:[],requirements:[]})
+const patch=()=>({assets:assets(),shot_updates:[],shot_additions:[],shot_removals:[],shot_order:[]})
 const shot=(id,sequence)=>({id,sequence,beats:[{action:'原动作',dialogues:[{text:'有效原文'}]}]})
-const candidate=()=>({assets:assets(),shots:Array.from({length:9},(_,i)=>shot('shot_'+(i+1),i+1)),requirements:[]})
+const candidate=()=>({assets:assets(),shots:Array.from({length:9},(_,i)=>shot('shot_'+(i+1),i+1))})
 
 test('9镜头只修第6镜头，未提及镜头和对白完整保留，输入不被修改',()=>{
  const base=candidate(),change=patch(),before=structuredClone(base)
@@ -21,15 +21,14 @@ test('9镜头只修第6镜头，未提及镜头和对白完整保留，输入不
  merged.shots[0].beats[0].action='后续改动';assert.deepEqual(base,before)
 })
 
-test('新增、明确删除、完整重排与素材需求合并',()=>{
- const base=candidate();base.requirements=[{id:'req',shot_ids:['shot_1','shot_2']},{id:'remove',shot_ids:['shot_1']}]
+test('新增、明确删除与完整重排合并',()=>{
+ const base=candidate()
  const change=patch();change.shot_additions=[shot('new',1)];change.shot_removals=[{shot_id:'shot_1',reason:'重复镜头已合并'}]
  change.shot_order=['new',...base.shots.slice(1).map(s=>s.id)]
- change.assets.props=[{id:'prop',description:'新增道具'}];change.requirements=[{id:'added',shot_ids:['new']}]
+ change.assets.props=[{id:'prop',description:'新增道具'}]
  const merged=mergeRevision({segment_id:'segment'},base,change)
  assert.deepEqual(merged.shots.map(s=>s.id),change.shot_order)
  assert.deepEqual(merged.shots.map(s=>s.sequence),[1,2,3,4,5,6,7,8,9])
- assert.deepEqual(merged.requirements,[{id:'req',shot_ids:['shot_2']},{id:'added',shot_ids:['new']}])
  assert.equal(merged.assets.props[0].id,'prop')
 })
 
@@ -47,7 +46,7 @@ test('不明ID、重复/冲突操作、跨段修改、非法重排与删除全�
 
 test('修订只接受显式局部契约，拒绝把全文当补丁提交',()=>{
  assert.throws(()=>parseCandidate('shot_design',{kind:'shots'},candidate(),'revise'),/缺少字段|不允许字段/)
- const modelPatch=patch();delete modelPatch.requirements
+ const modelPatch=patch()
  assert.deepEqual(parseCandidate('shot_design',{kind:'shots'},modelPatch,'revise'),modelPatch)
 })
 
@@ -58,20 +57,20 @@ test('实际生成9镜头→局部修订1镜头→完整候选保存并独立审
   if(catalog.stage!=='shot_design')return defaultAuthor(body,context)
   if(catalog.action==='review'){
    if(reviews++===0){
-    baseline=structuredClone(catalog.candidate)
+    baseline={shots:structuredClone(catalog.input.current_shots)}
     return reply([call('submit_review',{output:{status:'content_issue',issues:[{location:'shots[5].beats[0].action',evidence:baseline.shots[5].beats[0].action,reason:'补充动作衔接',suggestion:'补充落脚后稳住身体'}],suggestions:[]}})])
    }
-   mergedReview=structuredClone(catalog.candidate)
+   mergedReview={shots:structuredClone(catalog.input.current_shots)}
    return reply([call('submit_review',{output:{status:'passed',issues:[],suggestions:[]}})])
   }
   if(catalog.action==='revise'){
-   const change=patch();delete change.requirements
-   const {shot_number,...shot}=structuredClone(catalog.candidate.shots[5]);change.shot_updates=[{shot_number,shot}]
+   const change=patch()
+   const {shot_number,...shot}=structuredClone(catalog.input.current_shots[5]);change.shot_updates=[{shot_number,shot}]
    change.shot_updates[0].shot.beats[0].action+='，落脚后稳住身体';rawPatch=structuredClone(change)
    if(attempts++===0){
-    projectBeforeRevision=await context.projects.documents.read(catalog.project_id)
+    projectBeforeRevision=await context.projects.documents.read(f.context.projectId)
     change.shot_updates[0].shot.beats[0].dialogues[0].speaker='不存在的人物'
-   }else assert.deepEqual(await context.projects.documents.read(catalog.project_id),projectBeforeRevision)
+   }else assert.deepEqual(await context.projects.documents.read(f.context.projectId),projectBeforeRevision)
    return reply([call('submit_candidate',{output:change})])
   }
   const message=await defaultAuthor(body,context),tool=message.tool_calls.find(c=>c.function.name==='submit_candidate'),args=JSON.parse(tool.function.arguments),original=args.output.shots[0]
@@ -88,7 +87,7 @@ test('实际生成9镜头→局部修订1镜头→完整候选保存并独立审
  assert.equal(attempts,2)
  assert.ok(detail.steps.some(s=>s.kind==='revise'&&s.result?.trace?.activities.some(a=>a.status==='failed'&&a.detail.includes('名称不存在'))))
  const step=detail.steps.find(s=>s.kind==='revise'&&s.result?.candidate_ref),saved=JSON.parse((await f.projects.documents.readArtifact(f.created.project_id,step.result.candidate_ref)).toString())
- assert.deepEqual(candidateView(await f.project(),saved),mergedReview);assert.equal((await f.project()).shot_design.shots.length,9)
+ assert.deepEqual(candidateView(await f.project(),saved).shots,mergedReview.shots);assert.equal((await f.project()).shot_design.shots.length,9)
  const trace=JSON.parse((await f.projects.documents.readArtifact(f.created.project_id,step.result.trace.file_ref)).toString())
  const submitted=trace.messages.find(m=>m.role==='assistant').tool_calls[0]
  assert.deepEqual(JSON.parse(submitted.function.arguments).output,rawPatch)

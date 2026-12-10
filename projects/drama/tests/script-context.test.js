@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {fixture,defaultAuthor} from './helpers/production-fixture.js'
+import {fixture,defaultAuthor,submittedChapters} from './helpers/production-fixture.js'
 import {RunProductionTool} from '../src/main_agent/tools/production_tools.js'
 import {requestContext} from '../src/node_box/script_adaptation/runtime/context.js'
 import {confirmedSettings} from './helpers/rule-fixture.js'
@@ -12,7 +12,7 @@ test('自动修订仍未通过后，新需求修改最新稿；重新生成也�
   for(const tool of message.tool_calls||[]){
    const args=JSON.parse(tool.function.arguments)
    if(tool.function.name==='submit_candidate'){
-    args.output.chapters[0].scenes[0].body=`DRAFT_${++draft}：根据用户需求创作的完整正文。`
+    submittedChapters(args.output)[0].scenes[0].body=`DRAFT_${++draft}：根据用户需求创作的完整正文。`
     tool.function.arguments=JSON.stringify(args)
    }
    if(tool.function.name==='submit_review'&&catalog.input.user_requirements.current==='FIRST_REQUIREMENT'){

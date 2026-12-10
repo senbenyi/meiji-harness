@@ -14,6 +14,7 @@ import {taskHistoryPresentation} from './ui/task-presentation.js'
 // 对齐a_drama_detail.json的data顺序；文档草案不作为运行时配置读取。
 const panelStages=Object.freeze([
  ['script_adaptation','script_adaptation','剧本改编'],
+ ['asset_design','asset_design','资产设定'],
  ['shot_design','shot_design','分镜'],
  ['asset_preparation','asset_preparation','核心资产准备'],
  ['clip_arrangement','clip_arrangement','分片编排'],
@@ -36,7 +37,7 @@ function workflowStatus(node,stage,active,execution){
 export function createProjectDocumentView(root,{project:initial,executionStates:initialExecutions={},save,request,openTasks,remove,state={},sessionId}={}){
  let project=initial,alive=true,dialog=null,busy=false,recordView=null,active=null,poll=null,opinionPending=null,mediaControls=null,sourceControlsDispose=null
  const storyBodies=new Map()
- let executionStates=initialExecutions
+ let executionStates=initialExecutions,assetStates={}
  const errors=new Map()
  const isActiveConflict=cause=>cause.code==='PROJECT_ACTIVE'||['短剧已有执行任务','短剧任务正在执行'].includes(cause.message)
  const setError=(cause,stage=state.documentStage)=>errors.set(stage,{message:cause.message,activeConflict:isActiveConflict(cause)})
@@ -46,7 +47,7 @@ export function createProjectDocumentView(root,{project:initial,executionStates:
  const button=(text,action,className='')=>{const b=element('button',text,className);b.type='button';b.onclick=action;b.disabled=!action;return b}
  const commit=async command=>{if(!save)throw new Error('保存接口不可用');const stage=command.stage||command.node_type||state.documentStage;busy=true;try{const result=await save(command);if(alive&&result?.basic_info)acceptProject(result);errors.delete(stage);return result}finally{busy=false}}
  const fileUrl=(ref,download=false,groupId)=>`/api/drama/production-file?${new URLSearchParams({session_id:sessionId||'',ref,...(download?{download:'1'}:{}),...(groupId?{group_id:groupId}:{})})}`
- const reload=async()=>{const data=await request('project');if(!alive)return;if(data.project)acceptProject(data.project);executionStates=data.execution_states||{};sessionId=data.session_id||sessionId;active=data.active_execution||null;if(!active)for(const [stage,cause]of errors)if(cause.activeConflict)errors.delete(stage);if(!dialog&&!root.querySelector('dialog[open]')&&!root.getRootNode().activeElement?.classList.contains('node-ui-opinion'))paint();return data}
+ const reload=async()=>{const data=await request('project');if(!alive)return;if(data.project)acceptProject(data.project);executionStates=data.execution_states||{};assetStates=data.asset_image_states||{};sessionId=data.session_id||sessionId;active=data.active_execution||null;if(!active)for(const [stage,cause]of errors)if(cause.activeConflict)errors.delete(stage);if(!dialog&&!root.querySelector('dialog[open]')&&!root.getRootNode().activeElement?.classList.contains('node-ui-opinion'))paint();return data}
  const follow=()=>{if(!alive||poll||!request)return;poll=setInterval(()=>{if(!alive||recordView||!active&&![...errors.values()].some(cause=>cause.activeConflict)&&!Object.values(projectNodeStates(project)).some(n=>n.status==='partial'))return;void reload().catch(()=>{})},2000)}
  const run=async(stage,input=stage==='script_adaptation'?{regenerate:true}:{})=>{if(busy)return;await opinionPending;errors.delete(stage);busy=true;try{const node=projectNodeStates(project)[stage],instruction=state.documentOpinions?.[stage]??node.opinion;const result=await request(`production/${stage}`,{method:'POST',headers:{'Content-Type':'application/json','X-Drama-Request':'1'},body:JSON.stringify({project_id:project.basic_info.id,request_id:crypto.randomUUID(),instruction,...(stage==='editing'&&!Object.hasOwn(input,'use_existing')?{use_existing:project.editing.timelines.length>0}:{}),...input})});state.activeGroup=result.group_id;errors.delete(stage);await reload();follow()}catch(cause){setError(cause,stage);if(isActiveConflict(cause)){await reload().catch(()=>{});follow()}}finally{busy=false;if(alive)paint()}}
  const resume=async(stage)=>{const groupId=executionStates[stage]?.group_id;if(!groupId)throw new Error('找不到可续接任务');await run(stage,{resume_of:groupId})}
@@ -136,7 +137,7 @@ export function createProjectDocumentView(root,{project:initial,executionStates:
    const info=element('div','','production-project-info'),summary=element('p',`${project.basic_info.creation_mode} · ${project.basic_info.aspect_ratio} · ${({ 'zh-CN':'简体中文','zh-TW':'繁体中文','en':'英语','ja':'日语'})[project.basic_info.output_language]||project.basic_info.output_language}`,'production-project-meta');info.append(summary,button('编辑短剧信息',editProjectInfo));section.append(info)
    const imports=element('div','','production-source-import');sourceControlsDispose=scriptImport(imports,{...scriptLibrary,maxScriptBytes:24*1024*1024,importScript:async(value,originalName)=>{await commit({kind:'import_script',value,originalName,expected_revision:node.product_revision});if(alive)paint()}});imports.querySelector('.workflow-generation-row').append(...records.childNodes);actions.append(imports)
   }
-  if(stage.id!=='project'){if(stage.id!=='delivery')actions.prepend(button(stage.kind==='image'?'生成缺少的素材':stage.kind==='video'?'生成缺少的分片':stage.kind==='ai'?'生成/重新生成':'执行本步骤',()=>run(stage.id),'production-primary'));if(stage.id!=='asset_preparation')actions.append(button('人工检查确认',()=>commit({kind:'confirm_stage',stage:stage.id,expected_revision:node.product_revision}).then(paint).catch(cause=>{setError(cause,stage.id);paint()})));if(stage.kind==='ai'&&node.product_revision>0)actions.append(button('按意见修改现有产物',()=>run(stage.id,{revise:true})));if(executionStates[stage.id]&&['failed','cancelled','rejected'].includes(executionStates[stage.id].status))actions.append(button('从检查点继续',()=>resume(stage.id).catch(cause=>{setError(cause,stage.id);paint()})))}
+  if(stage.id!=='project'){if(stage.id!=='delivery')actions.prepend(button(stage.kind==='image'?'生成缺少的素材':stage.kind==='video'?'生成缺少的分片':stage.kind==='ai'?'生成/重新生成':'执行本步骤',()=>run(stage.id),'production-primary'));if(!['asset_preparation','script_adaptation','asset_design','shot_design'].includes(stage.id))actions.append(button('人工检查确认',()=>commit({kind:'confirm_stage',stage:stage.id,expected_revision:node.product_revision}).then(paint).catch(cause=>{setError(cause,stage.id);paint()})));if(stage.kind==='ai'&&node.product_revision>0)actions.append(button('按意见修改现有产物',()=>run(stage.id,{revise:true})));if(stage.id==='shot_design'&&project.shot_design.shots.length)actions.append(button('审核分镜',()=>run(stage.id,{review:true})));if(executionStates[stage.id]&&['failed','cancelled','rejected'].includes(executionStates[stage.id].status))actions.append(button('从检查点继续',()=>resume(stage.id).catch(cause=>{setError(cause,stage.id);paint()})))}
   if(active?.group?.id&&active.task?.metadata.production)actions.append(button('停止当前任务',async()=>{await request(`production-tasks/${encodeURIComponent(active.group.id)}/cancel`,{method:'POST',headers:{'X-Drama-Request':'1'}});await reload()}))
   if(stage.id!=='project'){toolbar.append(records);ui.append(toolbar)}
   const opinion=element('input','','node-ui-opinion');opinion.placeholder=stage.id==='script_adaptation'?'改编要求，例如视频时长、风格、必须保留的情节':'本次执行意见';opinion.setAttribute('aria-label',`${stage.title}本次执行意见`);state.documentOpinions||={};opinion.value=state.documentOpinions[stage.id]??node.opinion;opinion.oninput=()=>{state.documentOpinions[stage.id]=opinion.value}
@@ -146,10 +147,28 @@ export function createProjectDocumentView(root,{project:initial,executionStates:
   const notice=element('p',running?'':error||(statuses.get(stage.id).tone==='error'&&executionStates[stage.id]?.reason)||reason,`${error||statuses.get(stage.id).tone==='error'?'error':'meta'} node-ui-failure`);notice.setAttribute('role','status')
   if(running){const spinner=element('span','','original-summary-loading');spinner.setAttribute('aria-hidden','true');notice.setAttribute('aria-label','执行中');notice.setAttribute('aria-busy','true');notice.append(spinner)}
   notice.hidden=!running&&!notice.textContent;section.append(notice)
-  const collectionTitles={chapters:'章节'}
-  const rows=stage.id==='script_adaptation'?[]:Array.isArray(product)?product:Object.entries(product).filter(([key,value])=>Array.isArray(value)).flatMap(([key,value])=>value.length&&value.every(row=>typeof row==='string')?[{title:collectionTitles[key]||key,content:value,_collection:key,_textList:true}]:value.map(row=>({...row,_collection:key})))
+  const collectionTitles={chapters:'章节',characters:'人物',clothing:'服装',props:'道具',scenes:'场景',character_looks:'人物造型'}
+  let rows=stage.id==='script_adaptation'?[]:Array.isArray(product)?product:Object.entries(product).filter(([key,value])=>Array.isArray(value)).flatMap(([key,value])=>value.length&&value.every(row=>typeof row==='string')?[{title:collectionTitles[key]||key,content:value,_collection:key,_textList:true}]:value.map(row=>({...row,_collection:key})))
   if(stage.id!=='source_analysis'&&!Array.isArray(product))for(const [key,ref]of Object.entries(product))if(key.endsWith('_ref')&&typeof ref==='string')rows.push({title:({coverage_ref:'覆盖报告'})[key]||key,[key]:ref})
-  if(!['shot_design','script_adaptation'].includes(stage.id)&&!rows.length)section.append(element('p',stage.id==='project'?'尚未导入原稿，请从本地或素材库导入。':`暂无${stage.title}产物；支持人工创建和编辑。`,stage.id==='project'?'production-source-empty':'production-empty'))
+  if(!['shot_design','script_adaptation','asset_design'].includes(stage.id)&&!rows.length)section.append(element('p',stage.id==='project'?'尚未导入原稿，请从本地或素材库导入。':`暂无${stage.title}产物；支持人工创建和编辑。`,stage.id==='project'?'production-source-empty':'production-empty'))
+  if(stage.id==='asset_design'){
+   // 资产设定按类型分tab展示；人物造型由分镜组合，在素材准备中查看。
+   const kinds=[['characters','人物'],['clothing','服装 / 群像'],['props','道具'],['scenes','场景']],tabs=element('nav','','library-tabs production-asset-tabs')
+   tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','资产类型')
+   if(!kinds.some(([key])=>key===state.assetDesignKind))state.assetDesignKind='characters'
+   const choose=key=>{state.assetDesignKind=key;paint();root.querySelector('.production-asset-tabs [aria-selected=true]')?.focus()}
+   kinds.forEach(([key,label],index)=>{
+    const selected=key===state.assetDesignKind,tab=button(`${label}（${product[key].length}）`,()=>choose(key))
+    tab.dataset.assetKind=key;tab.setAttribute('role','tab');tab.setAttribute('aria-selected',String(selected));tab.tabIndex=selected?0:-1
+    tab.onkeydown=event=>{const move={ArrowRight:1,ArrowLeft:-1}[event.key],target=move?(index+move+kinds.length)%kinds.length:event.key==='Home'?0:event.key==='End'?kinds.length-1:null;if(target===null)return;event.preventDefault();choose(kinds[target][0])}
+    tabs.append(tab)
+   })
+   section.append(tabs)
+   rows=rows.filter(row=>row._collection===state.assetDesignKind)
+   // 服装按group（所属人物或群像人群）分组展示，未填写的归为通用服装。
+   if(state.assetDesignKind==='clothing'){const order=[...new Set(rows.map(row=>row.group_key||''))];rows=order.flatMap(group=>[{_heading:group||'通用服装'},...rows.filter(row=>(row.group_key||'')===group)])}
+   if(!rows.length)section.append(element('p',`暂无${kinds.find(([key])=>key===state.assetDesignKind)[1]}设定；可生成资产设定或人工编辑产物。`,'production-empty'))
+  }
   if(stage.id==='script_adaptation'){
    if(product.chapters.length){
     section.append(element('h4',product.title))
@@ -173,7 +192,7 @@ export function createProjectDocumentView(root,{project:initial,executionStates:
    }
   }
   if(stage.id==='project'&&rows.length)section.append(element('h4','原稿文件','production-source-heading'))
-  for(const row of (['shot_design','asset_preparation','video_render','clip_arrangement','editing','delivery'].includes(stage.id)?[]:rows)){const card=element('article','',stage.id==='project'?'production-source-row':'production-card');card.append(element('h4',stage.id==='project'?`${row.original_name||'原稿'}${row.id===project.source.current_revision_id?' · 当前原稿':''}`:row.title||row.name||row.id||collectionTitles[row._collection]||row._collection||'产物'),...[element('p',stage.id==='project'?`${row.character_count.toLocaleString()} 字符`:readable(row._textList?row.content:Object.fromEntries(Object.entries(row).filter(([key])=>key!=='_collection'&&!(stage.id==='source_analysis'&&key==='body')))),'production-text')])
+  for(const row of (['shot_design','asset_preparation','video_render','clip_arrangement','editing','delivery'].includes(stage.id)?[]:rows)){if(row._heading){section.append(element('h5',row._heading,'production-asset-group-title'));continue};const card=element('article','',stage.id==='project'?'production-source-row':'production-card');card.append(element('h4',stage.id==='project'?`${row.original_name||'原稿'}${row.id===project.source.current_revision_id?' · 当前原稿':''}`:row.title||row.name||row.id||collectionTitles[row._collection]||row._collection||'产物'),...[element('p',stage.id==='project'?`${row.character_count.toLocaleString()} 字符`:readable(row._textList?row.content:Object.fromEntries(Object.entries(row).filter(([key])=>key!=='_collection'&&!(stage.id==='source_analysis'&&key==='body')))),'production-text')])
    for(const [key,ref]of Object.entries(row))if(stage.id!=='project'&&(key.endsWith('_ref'))&&typeof ref==='string'&&/\.(txt|json|srt)$/.test(ref))card.append(button('编辑正文',()=>openFile(ref,stage.id)))
    if(row.id&&stage.id!=='project'){
     const fields=Object.fromEntries(Object.entries(row).filter(([key,value])=>Object.hasOwn(fieldNames,key)&&(typeof value==='string'||typeof value==='number')))
@@ -194,7 +213,7 @@ export function createProjectDocumentView(root,{project:initial,executionStates:
     editDialogue:(shot,line)=>openFields(`编辑镜头 ${shot.sequence} 对白`,{text:line.text,...line.delivery},value=>{const {text,...delivery}=value;return shotCommand(line.id,{text,delivery})})
    })
   }
-  mediaControls=productionControls({root,section,project,stage:stage.id,command:async command=>{await commit(command);paint()},request,run,openEditor:editor,openFields,openFile,fileUrl,active})
+  mediaControls=productionControls({root,section,project,stage:stage.id,command:async command=>{await commit(command);paint()},request,run,openEditor:editor,openFields,openFile,fileUrl,active,assetStates})
   body.setAttribute('aria-labelledby',`step-${stage.id}`);body.append(section);layout.append(workflow,body);root.append(layout)
  }
  function showRules(stage){

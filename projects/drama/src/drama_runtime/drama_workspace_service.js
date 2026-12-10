@@ -101,7 +101,7 @@ export class ProjectWorkspaceService extends EventEmitter {
         row = Object.values(bindings.requests).find(
           (row) => row.project_id === project.basic_info.id,
         );
-      return { project, session_id: sessionId, workspace: row?.workspace, execution_states: this.executionStates(project.basic_info.id) };
+      return { project, session_id: sessionId, workspace: row?.workspace, execution_states: this.executionStates(project.basic_info.id), asset_image_states: this.assetImageStates(project.basic_info.id) };
     } catch (error) {
       if (error.code === "PROJECT_SCOPE") return { project: null };
       throw error;
@@ -244,6 +244,23 @@ export class ProjectWorkspaceService extends EventEmitter {
       group_id: groupId,
       status: detail.status,
     };
+  }
+  /** 最近一次核心资产出图任务中各资产的状态：running、queued或failed（带原因）；已完成的不列出。 */
+  assetImageStates(projectId) {
+    const tasks = this.records.tasks.store.read(this.records.scope, { steps: false }).tasks.filter(task => task.node_type === 'asset_preparation' && task.metadata?.project_id === projectId);
+    const task = tasks.sort((a, b) => b.queue_order - a.queue_order)[0];
+    if (!task) return {};
+    const active = ['queued', 'running'].includes(task.task_status);
+    if (!active && task.task_status !== 'failed') return {};
+    const steps = (this.records.tasks.detail(this.records.scope, task.group_id)?.steps || []).filter(step => step.task_id === task.id);
+    const targets = steps.find(step => step.kind === 'prepare')?.result?.targets || {}, states = {};
+    for (const [unitRef, targetId] of Object.entries(targets)) {
+      const step = steps.findLast(row => row.kind === 'execute' && row.metadata?.unit_ref === unitRef);
+      if (step?.step_status === 'done') continue;
+      if (step?.step_status === 'failed') states[targetId] = { status: 'failed', reason: step.error_reason || task.error_reason || task.end_reason || '' };
+      else if (active) states[targetId] = { status: step?.step_status === 'running' ? 'running' : 'queued' };
+    }
+    return states;
   }
   executionStates(projectId) {
     const latest = new Map();

@@ -39,7 +39,6 @@ export class ImageStore {
     const ids=new Set()
     for (const assets of Object.values(document.asset_library)) for (const asset of assets) for (const id of asset.image_ids) ids.add(id)
     for (const shot of document.shot_design.shots) for(const row of shot.reference_images) ids.add(row.image_id)
-    for (const item of document.asset_requirements.items) if(item.image_id)ids.add(item.image_id)
     for (const item of document.video_prompt.items) for(const row of item.reference_images) ids.add(row.image_id)
     for (const clip of document.clip_arrangement.clips) for(const id of [clip.first_image_id,clip.last_image_id]) if(id)ids.add(id)
     for (const take of document.videos) for(const id of take.reference_image_ids) ids.add(id)

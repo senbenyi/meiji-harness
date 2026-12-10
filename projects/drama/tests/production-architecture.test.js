@@ -70,7 +70,7 @@ test('规则接口返回独立待确认分组，运行结构仍从项目Schema�
   }else for(const action of ['generate','revise','review'])assert.deepEqual(format[action].schema,outputContract(stage,{},action));
   if(stage==='script_adaptation'){
    const full={title:'剧本',chapters:[{title:'章节',scenes:[{location:'营帐',time:'日',interior_exterior:'内景',body:'连续正文'}]}]},chapter={title:'章节',scenes:[{location:'营帐',time:'日',interior_exterior:'内景',body:'连续正文'}]},review={status:'passed',issues:[],suggestions:[]};
-   validateDocumentSchema(format.generate.schema,full);validateDocumentSchema(format.revise.schema,full);validateDocumentSchema(format.chapter.schema,chapter);validateDocumentSchema(format.review.schema,review);
+   validateDocumentSchema(format.generate.schema,full);validateDocumentSchema(format.revise.schema,{title:full.title,chapter_updates:[{chapter_number:1,chapter}],chapter_additions:[],chapter_removals:[],chapter_order:[]});validateDocumentSchema(format.chapter.schema,chapter);validateDocumentSchema(format.review.schema,review);
    assert.deepEqual(format.chapter.schema,outputContract(stage,{chapter_id:'selected'},'revise'));
    assert.throws(()=>validateDocumentSchema(format.review.schema,full));assert.throws(()=>validateDocumentSchema(format.generate.schema,review));
   }

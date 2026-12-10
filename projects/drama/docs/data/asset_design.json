@@ -1,0 +1,47 @@
+{
+  "id": "asset_design",
+  "type": "ai",
+  "data": {
+    "characters": [
+      {
+        "id": "程序维护的稳定资产ID；同名沿用",
+        "name": "人物名称，使用剧本称呼；多个称呼用斜杠列出明确别名",
+        "description": "稳定外貌、年龄感、体型与身份气质",
+        "voice_description": "稳定音色"
+      }
+    ],
+    "clothing": [
+      {
+        "id": "程序维护的稳定资产ID",
+        "name": "服装名称",
+        "description": "款式、颜色、材质与适用人物",
+        "group": "所属人物或用途"
+      }
+    ],
+    "props": [
+      {
+        "id": "程序维护的稳定资产ID",
+        "name": "关键道具名称",
+        "description": "形制、材质与尺寸"
+      }
+    ],
+    "scenes": [
+      {
+        "id": "程序维护的稳定资产ID",
+        "name": "场景名称；同一实际地点的不同写法归并为一个",
+        "description": "场景整体视觉特征",
+        "layout": "固定布局",
+        "entrances": "出入口",
+        "landmarks": "固定地标"
+      }
+    ]
+  },
+  "state": {
+    "status": "empty / partial / draft / confirmed / rejected",
+    "product_revision": "当前产物版本",
+    "opinion": "用户要求",
+    "reason": "执行结果；分镜新增服装/道具时列出待核对名称",
+    "rules": {},
+    "checkpoint": "检查点或null"
+  }
+}

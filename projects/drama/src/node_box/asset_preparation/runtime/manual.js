@@ -10,7 +10,6 @@ if(['image_import','image_select'].includes(command.kind)){
       const image=command.kind==='image_import'?await this.images.put(Buffer.from(command.base64||'','base64'),{signal:ctx.signal}):this.images.get(command.image_id)
       const next=await projects.documents.mutate(id,p=>{ctx.signal.throwIfAborted();const asset=findAsset(p,command.target_id).asset;if(!asset.image_ids.includes(image.id))asset.image_ids.push(image.id);asset.selected_image_id=image.id
         if(command.use_for_character&&findAsset(p,command.target_id).kind==='character_looks'){const character=findAsset(p,asset.character_id).asset;if(!character.image_ids.includes(image.id))character.image_ids.push(image.id);character.selected_image_id=image.id}
-        for(const requirement of p.asset_requirements.items)if(requirement.target_id===asset.id){requirement.status='ready';requirement.image_id=image.id}
         p.node_states.asset_preparation.product_revision++;Object.assign(p.node_states.asset_preparation,preparationState(p));return p})
       return {next,result:{image_id:image.id}}
     }

@@ -37,7 +37,7 @@ export async function fixture(t,{script='第一章 营帐\n张飞走进营帐。
  const models=createModelSettings(root,{baseUrl:origin+'/v1'})
  projects=new ProjectWorkspaceService({root,records,workspaceController:{create:async()=>({workspace:{workspaceId:randomUUID()}}),rename:async()=>{}},sessionController:{create:async({sessionId})=>({sessionId})}})
  production=new ProductionService({projects,models});const created=await projects.create({name:'全流程测试',original_script:script},{sessionId:'source',requestId:'create'})
- await projects.documents.mutate(created.project_id,p=>{p.asset_library.characters=[{id:'fixture_zhang',name:'张飞',description:'魁梧勇猛',image_ids:[],selected_image_id:null,character_plan_id:null,voice_profile:{description:'',reference_audio_ref:null,revision:0}}];p.asset_library.scenes=[{id:'fixture_tent',name:'营帐',description:'营帐内部',image_ids:[],selected_image_id:null,scene_plan_id:null,layout:'',entrances:'',landmarks:''}];return p})
+ await projects.documents.mutate(created.project_id,p=>{p.asset_library.characters=[{id:'fixture_zhang',name:'张飞',description:'魁梧勇猛',image_ids:[],selected_image_id:null,voice_profile:{description:'低沉浑厚的成熟男声',reference_audio_ref:null,revision:0}}];p.asset_library.scenes=[{id:'fixture_tent',name:'营帐',description:'营帐内部',image_ids:[],selected_image_id:null,layout:'',entrances:'',landmarks:''}];p.node_states.asset_design.status='confirmed';return p})
  const context={sessionId:created.session_id,projectId:created.project_id},handler=createProjectHttpHandler(projects,{authorize:()=>null,models}),api=createServer((req,res)=>{if(previewHtml&&req.url.startsWith('/preview')){res.writeHead(200,{'content-type':'text/html; charset=utf-8'});return res.end(previewHtml)}return handler(req,res)});await new Promise(r=>api.listen(0,'127.0.0.1',r))
  t.after(async()=>{await projects.dispose();await handler.dispose();await new Promise(r=>api.close(r));await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true})})
  const project=()=>projects.documents.read(created.project_id)
@@ -45,30 +45,33 @@ export async function fixture(t,{script='第一章 营帐\n张飞走进营帐。
  const edit=async command=>projects.edit(command,{...context,requestId:randomUUID()})
  return {root,projects,production,models,created,context,project,run,edit,calls,requests,png,mp4,api:`http://127.0.0.1:${api.address().port}/api/drama`}
 }
+/** 剧本整稿生成提交chapters，整稿修改提交chapter_updates；测试用它取到提交里的章对象。 */
+export const submittedChapters=output=>output.chapters||output.chapter_updates.map(row=>row.chapter)
 export async function defaultAuthor(body,{projects,calls}){
- const catalog=JSON.parse(body.messages[1].content),{stage,action,unit}=catalog;calls.push({stage,action,unit:unit.id,messages:body.messages})
+ const catalog=JSON.parse(body.messages[1].content),{stage,action,unit}=catalog;calls.push({stage,action,unit:unit.id,messages:body.messages,tools:(body.tools||[]).map(tool=>tool.function.name)})
  const previous=body.messages.flatMap(m=>m.tool_calls||[])
  if(!previous.some(c=>['read_source','read_file','read_candidate','read_unit'].includes(c.function.name))){
-   const reads=catalog.unit_material_included?[]:[call('read_unit')]
-   if(!catalog.source_included){
+   const complete=Boolean(catalog.input),reads=complete||catalog.unit_material_included?[]:[call('read_unit')]
+   if(!complete){
     for(const range of unit.source_spans||[])for(let start=range.start;start<range.end;start+=16000)reads.push(call('read_source',{start,end:Math.min(start+16000,range.end)}))
     for(const ref of unit.read_refs||[])reads.push(call('read_file',{ref,start:0,end:16000}))
    }
-   if(action!=='generate'&&!catalog.candidate_included)for(let start=0;start<catalog.candidate_characters;start+=16000)reads.push(call('read_candidate',{start,end:Math.min(start+16000,catalog.candidate_characters)}))
+   if(action!=='generate'&&!complete&&!catalog.candidate_included)for(let start=0;start<catalog.candidate_characters;start+=16000)reads.push(call('read_candidate',{start,end:Math.min(start+16000,catalog.candidate_characters)}))
    if(reads.length)return reply(reads)
  }
  const missed=body.messages.filter(m=>m.role==='tool'&&JSON.parse(m.content).error?.includes('读取预算')).map(m=>previous.find(c=>c.id===m.tool_call_id)).filter(c=>!body.messages.some(m=>m.role==='tool'&&previous.find(x=>x.id===m.tool_call_id)?.function.arguments===c.function.arguments&&previous.find(x=>x.id===m.tool_call_id)?.function.name===c.function.name&&!JSON.parse(m.content).error));if(missed.length)return reply(missed.map(c=>call(c.function.name,JSON.parse(c.function.arguments))))
  if(action==='review')return reply([call('submit_review',{output:{status:'passed',issues:[],suggestions:[]}})])
  if(stage==='shot_design'&&action==='revise')return reply([call('submit_candidate',{output:{assets:{characters:[],clothing:[],props:[],scenes:[],character_looks:[]},shot_updates:[],shot_additions:[],shot_removals:[],shot_order:[]}})])
- const p=stage==='script_adaptation'?null:JSON.parse((await projects.documents.readArtifact(catalog.project_id,catalog.materials.snapshot_ref)).toString())
+ const p=['script_adaptation','shot_design'].includes(stage)?catalog.input:JSON.parse((await projects.documents.readArtifact(catalog.project_id,catalog.materials.snapshot_ref)).toString())
  let output
  if(stage==='script_adaptation'){
   const chapter={title:'营帐',scenes:[{location:'营帐',time:'日',interior_exterior:'内景',body:'张飞走进营帐，直视对方，说：“来战！”\n对方握紧兵器，张飞停步。\n（完）'}]}
-  output=unit.chapter_id?chapter:{title:'营帐对峙',chapters:[chapter]}
+  output=unit.chapter_id?chapter:action==='revise'?{title:'营帐对峙',chapter_updates:[{chapter_number:1,chapter}],chapter_additions:[],chapter_removals:[],chapter_order:[]}:{title:'营帐对峙',chapters:[chapter]}
  }
+ if(stage==='asset_design')output={assets:{characters:[{name:'张飞',description:'魁梧勇猛',voice_description:'低沉浑厚的成熟男声'}],clothing:[],props:[],scenes:[{name:'营帐',description:'营帐内部',layout:'',entrances:'',landmarks:''}]}}
  if(stage==='shot_design'){
-  const character=p.asset_library.characters.find(c=>c.name==='张飞'),scene=p.asset_library.scenes.find(s=>s.name==='营帐')
-  output={assets:{characters:[{name:character.name,description:character.description,voice_description:'低沉浑厚的成熟男声'}],clothing:[{name:'战袍',description:'深色战袍',group:''}],props:[],scenes:[],character_looks:[{name:'张飞战袍定妆',description:'张飞穿深色战袍',character:character.name,clothing:['战袍'],props:[],hair_and_makeup:'束发'}]},shots:[{scene:scene.name,characters:[{name:character.name,look:'张飞战袍定妆',opening_state:'帐中站立'}],props:[],beats:[{duration_seconds:4,action:'张飞直视对方',camera:'固定中景',scene_changes:'',effects:'',dialogues:[{speaker:character.name,text:'来战！',delivery:{emotion:'愤怒',volume:'高',pace:'短促',breath:'有力'}}],soundscape:'营帐内轻微风声',music:''}]}]}
+  const character=p.assets.characters.find(c=>c.name==='张飞'),scene=p.assets.scenes.find(s=>s.name==='营帐')
+  output={assets:{characters:[],clothing:[{name:'战袍',description:'深色战袍',group:''}],props:[],scenes:[],character_looks:[{name:'张飞战袍定妆',description:'张飞穿深色战袍',character:character.name,clothing:['战袍'],props:[],hair_and_makeup:'束发'}]},shots:[{scene:scene.name,characters:[{name:character.name,look:'张飞战袍定妆',opening_state:'帐中站立'}],props:[],beats:[{duration_seconds:4,action:'张飞直视对方',camera:'固定中景',scene_changes:'',effects:'',dialogues:[{speaker:character.name,text:'来战！',delivery:{emotion:'愤怒',volume:'高',pace:'短促',breath:'有力'}}],soundscape:'营帐内轻微风声',music:''}]}]}
  }
  if(stage==='shot_design')output.shots.push(structuredClone(output.shots[0]))
  if(stage==='video_prompt')output={prompt:mockPrompt(promptContext(p,p.clip_arrangement.clips.find(c=>c.id===unit.clip_id)))}

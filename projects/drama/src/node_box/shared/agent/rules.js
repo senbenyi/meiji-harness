@@ -15,7 +15,8 @@ export async function defaultRuleBook(stage){
  const result={revision:0,generate:[],review:[]}
  for(const group of ['generate','review']){
   // 本地默认规则启动即生效。
-  const defaults=[...(stage==='script_adaptation'?[]:[group==='generate'?authorRules:reviewerRules]),...groups[group]]
+  // 有专用模型说明的节点和图片节点只用简明业务规则，不追加通用作者/审核者长段。
+  const defaults=[...(['script_adaptation','shot_design','asset_preparation'].includes(stage)?[]:[group==='generate'?authorRules:reviewerRules]),...groups[group]]
   result[group]=defaults.map((text,index)=>({id:`default_${stage}_${group}_${index+1}`,revision:1,text,published:{revision:1,text,enabled:true,order:index}}))
  }
  return assertRuleBook(result)

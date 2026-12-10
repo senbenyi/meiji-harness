@@ -131,17 +131,18 @@ export function createAgentTools({ctx,projects,unit,unitRef,snapshot,snapshotRef
       let value=action==='review'?validateReview(args.output):parseCandidate(stage,unit,args.output,action,context.contract)
       if(action==='review'){
         const candidate=JSON.parse(candidateText),haystack=JSON.stringify(candidate)
-        const provided=context.scriptInput?JSON.stringify({original_material:context.scriptInput.original_material,user_requirements:context.scriptInput.user_requirements,related_chapters:context.scriptInput.related_chapters}):JSON.stringify(unit.material)
+        const provided=context.scriptInput?JSON.stringify(Object.fromEntries(Object.entries(context.scriptInput).filter(([key])=>!['current_script','current_shots','rules','review_feedback','scope','operation'].includes(key)))):JSON.stringify(unit.material)
         for(const issue of value.issues)if(!haystack.includes(JSON.stringify(issue.evidence).slice(1,-1))&&!provided.includes(JSON.stringify(issue.evidence).slice(1,-1))&&!longMemory.entries.filter(e=>state.memoryReadIds.has(e.id)).some(e=>e.content.includes(issue.evidence)))throw new TypeError('审核证据不是当前候选/单元中的实际原文。evidence须复制一处连续原文，不加标签、外围引号、省略号或拼接引文，解释写入reason。此次提交无效，不代表候选通过；重新核对后，问题仍成立则修正证据重提，撤回问题则在suggestions说明位置和依据，不能仅为绕过校验改为passed。')
       }else value=(await validate(value))??value
       accepted=value;return {accepted:true}
     })
   }
-  if(stage==='script_adaptation'){
+  // 固定输入已含全部资料：只保留提交工具，以及有适用长期记忆时的记忆检索与读取。
+  if(stage==='script_adaptation'||context.sourceIncluded&&!longMemory.entries.length){
     delete registry.search_memory
     delete registry.read_memory
-    if(context.sourceIncluded&&(action==='generate'||context.candidateIncluded))for(const name of ['remember','read_unit','read_context','search_context','search_source','read_source','read_file_json','read_file','read_candidate'])delete registry[name]
   }
+  if(context.sourceIncluded&&(action==='generate'||context.candidateIncluded))for(const name of ['remember','read_unit','read_context','search_context','search_source','read_source','read_file_json','read_file','read_candidate'])delete registry[name]
   if(unit.context_mode==='complete'&&unitMaterialIncluded&&!unit.read_refs?.length&&!unit.source_spans?.length&&(action==='generate'||context.candidateIncluded)){
     for(const name of ['read_unit','read_context','search_context','search_source','read_source','read_file_json','read_file','read_candidate'])delete registry[name]
   }

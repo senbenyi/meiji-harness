@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {fixture,defaultAuthor,call,reply} from './helpers/production-fixture.js'
+import {fixture,defaultAuthor,call,reply,submittedChapters} from './helpers/production-fixture.js'
 import {createProjectDocument,assertProjectDocument} from '../src/drama_runtime/drama_document.js'
 import {parseCandidate} from '../src/node_box/shared/agent/contracts.js'
-import {prepareText as prepareScript} from '../src/node_box/script_adaptation/runtime/pipeline.js'
+import {prepareText as prepareScript,compileCandidate} from '../src/node_box/script_adaptation/runtime/pipeline.js'
 import {prepareText as prepareShots} from '../src/node_box/shot_design/runtime/pipeline.js'
 import {projectStages,projectNodeStates} from '../src/shared/production/production_stages.js'
 
@@ -16,7 +16,7 @@ test('新项目只有完整剧本改编节点，拒绝旧节点与数组产物',
   assert.equal(projectStages.some(stage=>stage.id===key),false)
   assert.throws(()=>assertProjectDocument({...p,[key]:{}}),/不允许字段/)
  }
- for(const action of ['generate','revise']){
+ for(const action of ['generate']){
   assert.deepEqual(parseCandidate('script_adaptation',{}, {title:'开场',chapters:[{title:'开场',scenes:[{location:'营帐',time:'日',interior_exterior:'内景',body:'甲走进来。'}]}]},action),{title:'开场',chapters:[{title:'开场',scenes:[{location:'营帐',time:'日',interior_exterior:'内景',body:'甲走进来。'}]}]})
   for(const output of [[],[{title:'段',body:'正文'}],{title:'标题',body:''},{title:'标题',body:'正文',segments:[]},{title:'标题',chapters:[{title:'章',body:'正文'}]},{title:'标题',chapters:[{title:'章',scenes:[{location:'营帐',time:'日',interior_exterior:'内',body:'正文'}]}]},{title:'标题',chapters:[{title:'章',scenes:[]}]}])assert.throws(()=>parseCandidate('script_adaptation',{},output,action))
  }
@@ -64,7 +64,7 @@ test('有据审核问题触发全文修改并重审，保存的是完整新稿',
    rejected=true;return reply([call('submit_review',{output:{status:'content_issue',issues:[{location:'body',evidence:'张飞走进营帐',reason:'缺少进门后的明确停步动作',suggestion:'补充停步动作'}],suggestions:[]}})])
   }
   if(catalog.stage==='script_adaptation'&&catalog.action==='revise')for(const tool of message.tool_calls||[]){
-   if(tool.function.name==='submit_candidate'){const args=JSON.parse(tool.function.arguments);args.output.chapters[0].scenes[0].body+='\n张飞站定，放下兵器。';tool.function.arguments=JSON.stringify(args)}
+   if(tool.function.name==='submit_candidate'){const args=JSON.parse(tool.function.arguments);submittedChapters(args.output)[0].scenes[0].body+='\n张飞站定，放下兵器。';tool.function.arguments=JSON.stringify(args)}
   }
   return message
  }})
@@ -81,7 +81,7 @@ test('分镜只依赖已确认的完整剧本，一个单元覆盖全篇',async 
  await assert.rejects(prepareShots(f.projects,await f.project(),{}),/确认完整改编剧本/)
  await f.run('script_adaptation')
  const p=await f.project(),units=await prepareShots(f.projects,p,{unit_id:'script'})
- assert.equal(units.length,1);assert.deepEqual(units[0].read_refs,[p.script_adaptation.data.chapters[0]?.scenes[0].body])
+ assert.equal(units.length,1);assert.deepEqual(Object.keys(units[0]),['id','kind','context_mode'])
  assert.equal(units[0].segment_id,undefined)
  await f.run('shot_design')
  const result=await f.project()
@@ -99,4 +99,28 @@ test('正文保存校验真实文件、版本与非空内容，HTTP可下载完�
  assert.equal(await response.text(),(await store.readArtifact(id,ref)).toString())
  await assert.rejects(f.production.run('adaptation_plan',{}, {...f.context,requestId:'retired-plan'}),/未知制作步骤/)
  await assert.rejects(f.production.run('story_segments',{}, {...f.context,requestId:'retired-story'}),/未知制作步骤/)
+})
+
+test('整稿修改只提交改动章：程序按章号合并，未提及的章原样保留且章ID不变',()=>{
+ const scene=body=>({scene_number:1,location:'营帐',time:'日',interior_exterior:'内景',body})
+ const candidate={title:'旧题',chapters:[{id:'c1',title:'一',scenes:[scene('甲')]},{id:'c2',title:'二',scenes:[scene('乙')]},{id:'c3',title:'三',scenes:[scene('丙')]}]}
+ const fresh=(title,...bodies)=>({title,scenes:bodies.map(body=>({location:'街口',time:'夜',interior_exterior:'外景',body}))})
+ const empty={chapter_updates:[],chapter_additions:[],chapter_removals:[],chapter_order:[]}
+ const updated=compileCandidate({},{},{...empty,title:'新题',chapter_updates:[{chapter_number:2,chapter:fresh('二改','乙一','乙二')}]},{action:'revise',candidate})
+ assert.equal(updated.title,'新题');assert.deepEqual(updated.chapters.map(ch=>ch.id),['c1','c2','c3'])
+ assert.deepEqual(updated.chapters[0],candidate.chapters[0]);assert.deepEqual(updated.chapters[2],candidate.chapters[2])
+ assert.deepEqual(updated.chapters[1].scenes.map(sc=>[sc.scene_number,sc.body]),[[1,'乙一'],[2,'乙二']])
+ const reordered=compileCandidate({},{},{...empty,title:'新题',chapter_removals:[{chapter_number:3,reason:'并入第二章'}],chapter_additions:[fresh('序','序幕')],chapter_order:[4,1,2]},{action:'revise',candidate})
+ assert.deepEqual(reordered.chapters.map(ch=>ch.title),['序','一','二']);assert.match(reordered.chapters[0].id,/^chapter_/)
+ const appended=compileCandidate({},{},{...empty,title:'新题',chapter_additions:[fresh('尾','尾声')]},{action:'revise',candidate})
+ assert.deepEqual(appended.chapters.map(ch=>ch.title),['一','二','三','尾'])
+ for(const output of [
+  {...empty,title:'t',chapter_updates:[{chapter_number:4,chapter:fresh('x','y')}]},
+  {...empty,title:'t',chapter_updates:[{chapter_number:1,chapter:fresh('x','y')},{chapter_number:1,chapter:fresh('x','z')}]},
+  {...empty,title:'t',chapter_updates:[{chapter_number:1,chapter:fresh('x','y')}],chapter_removals:[{chapter_number:1,reason:'r'}]},
+  {...empty,title:'t',chapter_removals:[{chapter_number:3,reason:'r'}],chapter_order:[1,2,3]},
+  {...empty,title:'t',chapter_order:[1,2]},
+  {...empty,title:'t',chapter_removals:[1,2,3].map(chapter_number=>({chapter_number,reason:'r'}))},
+ ])assert.throws(()=>compileCandidate({},{},output,{action:'revise',candidate}))
+ assert.throws(()=>parseCandidate('script_adaptation',{},{title:'整稿',chapters:candidate.chapters},'revise'),'整稿修改不再接受整部剧本')
 })

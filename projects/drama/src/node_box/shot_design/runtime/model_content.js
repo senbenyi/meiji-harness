@@ -36,7 +36,7 @@ export function candidateView(project,candidate){
  }))}
 }
 /** 生成资产定义并精确绑定名称；不从相似UUID或相似名称推测身份。 */
-function compileAssets(project,definitions){
+export function compileAssets(project,definitions){
  const library=structuredClone(project.asset_library),changed=emptyAssets()
  for(const kind of kinds){
   const seen=new Set()
@@ -48,10 +48,10 @@ function compileAssets(project,definitions){
    const old=find(scope,row.name,kind,{optional:true})
    const base={id:old?.id||uid('asset'),name:old?.name||row.name,description:row.description,image_ids:old?.image_ids||[],selected_image_id:old?.selected_image_id||null}
    let asset=base
-   if(kind==='characters')asset={...base,character_plan_id:null,
+   if(kind==='characters')asset={...base,
     voice_profile:{description:row.voice_description,reference_audio_ref:old?.voice_profile.reference_audio_ref||null,revision:old?.voice_profile.revision||0}}
    if(kind==='clothing')asset={...base,group_key:row.group}
-   if(kind==='scenes')asset={...base,scene_plan_id:null,layout:row.layout,entrances:row.entrances,landmarks:row.landmarks}
+   if(kind==='scenes')asset={...base,layout:row.layout,entrances:row.entrances,landmarks:row.landmarks}
    if(kind==='character_looks')asset={...base,character_id:owner.id,clothing_ids:row.clothing.map(name=>find(library.clothing,name,'clothing').id),prop_ids:row.props.map(name=>find(library.props,name,'props').id),hair_and_makeup:row.hair_and_makeup}
    if(changed[kind].some(item=>item.id===asset.id))throw new TypeError(`${labels[kind]}重复定义同一资产：${row.name}`)
    library[kind]=upsert(library[kind],[asset]);changed[kind].push(asset)
@@ -75,22 +75,27 @@ function compileShot(unit,project,library,content,old,sequence){
   props:content.props.map(row=>({prop_id:find(library.props,row.name,'props').id,holder_character_id:row.holder===null?null:find(library.characters,row.holder,'characters').id,opening_state:row.opening_state})),reference_images:old?.reference_images||[],
   beats:content.beats.map((beat,index)=>({id:old?.beats[index]?.id||uid('beat'),...structuredClone(beat),dialogues:beat.dialogues.map((line,lineIndex)=>({id:old?.beats[index]?.dialogues[lineIndex]?.id||uid('line'),speaker_id:find(library.characters,line.speaker,'characters').id,text:line.text,delivery:structuredClone(line.delivery)}))}))}
 }
-function requirements(project,library,shots){
- const targets=new Map(),add=(kind,id,shotId)=>{if(!id)return;const key=kind+':'+id;if(!targets.has(key))targets.set(key,{kind,id,shots:[]});targets.get(key).shots.push(shotId)}
- for(const shot of shots){
-  add('scene',shot.scene_id,shot.id)
-  for(const row of shot.characters)add(row.look_id?'character_look':'character',row.look_id||row.character_id,shot.id)
-  for(const row of shot.props){const combined=shot.characters.some(c=>library.character_looks.find(l=>l.id===c.look_id)?.prop_ids.includes(row.prop_id));if(!combined)add('prop',row.prop_id,shot.id)}
+const baseKinds=['characters','clothing','props','scenes']
+/** 分镜只引用资产设定：人物/场景不在分镜定义，已有基础资产不在分镜改写；原样回传的已有定义忽略。 */
+export function shotAssetDefinitions(project,assets){
+ const current=assetView(project.asset_library),result={...assets}
+ for(const kind of baseKinds){
+  result[kind]=[]
+  for(const row of assets[kind]){
+   const old=find(project.asset_library[kind],row.name,kind,{optional:true})
+   if(old){
+    const stored=current[kind].find(item=>item.name===old.name)
+    if(Object.keys(row).every(key=>key==='name'||JSON.stringify(row[key])===JSON.stringify(stored[key])))continue
+    throw new TypeError(`${labels[kind]}“${row.name}”已在资产设定中定义，分镜只按名称引用，不改写定义；需调整请在资产设定中修改`)
+   }
+   if(kind==='characters'||kind==='scenes')throw new TypeError(`${labels[kind]}“${row.name}”不在资产设定中。分镜只引用资产设定中的${labels[kind]}，可用名称：${project.asset_library[kind].map(item=>item.name).join('、')||'无'}；缺少时请先在资产设定中补充`)
+   result[kind].push(row)
+  }
  }
- const kindMap={character:'characters',character_look:'character_looks',scene:'scenes',prop:'props'}
- const current=new Set(project.shot_design.shots.map(row=>row.id))
- return [...targets.values()].map(target=>{
-  const old=project.asset_requirements.items.find(row=>row.kind===target.kind&&row.target_id===target.id),asset=library[kindMap[target.kind]].find(row=>row.id===target.id),image=asset.selected_image_id||(asset.image_ids.length===1?asset.image_ids[0]:null)
-  return {id:old?.id||uid('requirement'),kind:target.kind,target_id:target.id,shot_ids:[...new Set([...(old?.shot_ids||[]).filter(id=>!current.has(id)),...target.shots])],strategy:image?'reuse':'generate',status:image?'ready':'pending',image_id:image}
- })
+ return result
 }
 export function compileCandidate(unit,project,output,{action,candidate,mergeRevision}){
- const {library,changed}=compileAssets(project,output.assets)
+ const {library,changed}=compileAssets(project,shotAssetDefinitions(project,output.assets))
  let result
  if(action==='revise'){
   const ordered=[...candidate.shots].sort((a,b)=>a.sequence-b.sequence)
@@ -98,18 +103,11 @@ export function compileCandidate(unit,project,output,{action,candidate,mergeRevi
   const additions=output.shot_additions.map((shot,index)=>compileShot(unit,project,library,shot,null,ordered.length+index+1))
   const slots=[...ordered,...additions]
   const patch={assets:changed,shot_updates:output.shot_updates.map(row=>compileShot(unit,project,library,row.shot,at(row.shot_number),row.shot_number)),shot_additions:additions,
-   shot_removals:output.shot_removals.map(row=>({shot_id:at(row.shot_number).id,reason:row.reason})),shot_order:output.shot_order.map(number=>{if(!Number.isSafeInteger(number)||number<1||number>slots.length)throw new TypeError('重排镜头序号不存在：'+number);return slots[number-1].id}),requirements:[]}
+   shot_removals:output.shot_removals.map(row=>({shot_id:at(row.shot_number).id,reason:row.reason})),shot_order:output.shot_order.map(number=>{if(!Number.isSafeInteger(number)||number<1||number>slots.length)throw new TypeError('重排镜头序号不存在：'+number);return slots[number-1].id})}
   result=mergeRevision(unit,candidate,patch)
  }else{
   const existing=[...project.shot_design.shots].sort((a,b)=>a.sequence-b.sequence)
-  result={assets:changed,shots:output.shots.map((shot,index)=>compileShot(unit,project,library,shot,existing[index],index+1)),requirements:[]}
+  result={assets:changed,shots:output.shots.map((shot,index)=>compileShot(unit,project,library,shot,existing[index],index+1))}
  }
- result.requirements=requirements(project,library,result.shots)
  return result
-}
-
-export function stripIdentifiers(value){
- if(Array.isArray(value))return value.map(stripIdentifiers)
- if(!value||typeof value!=='object')return value
- return Object.fromEntries(Object.entries(value).filter(([key])=>key!=='id'&&!/_(id|ids|ref)$/.test(key)).map(([key,item])=>[key,stripIdentifiers(item)]))
 }

@@ -7,6 +7,9 @@
     "script_adaptation": {
       "$ref": "script_adaptation_1.json"
     },
+    "asset_design": {
+      "$ref": "asset_design.json"
+    },
     "shot_design": {
       "$ref": "shot_design_4.json"
     },

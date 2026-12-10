@@ -41,9 +41,6 @@
     "scenes": [],
     "character_looks": []
   },
-  "asset_requirements": {
-    "items": []
-  },
   "shot_design": {
     "shots": []
   },
@@ -81,6 +78,14 @@
       "product_revision": 0,
       "opinion": "",
       "reason": ""
+    },
+    "asset_design": {
+      "status": "confirmed",
+      "product_revision": 1,
+      "opinion": "",
+      "reason": "",
+      "rules": {},
+      "checkpoint": null
     },
     "shot_design": {
       "status": "empty",

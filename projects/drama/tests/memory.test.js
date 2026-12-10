@@ -34,16 +34,17 @@ test('记忆并发冲突、同主题更新、归档恢复、删除及历史清�
 test('文本按索引读取冻结记忆；运行中更新不影响独立审核，新任务使用新版本',async t=>{
  let changed=false;const seen=[],f=await fixture(t,{script:'第一章\n张飞进入营帐。',author:async(body,ctx)=>{
   const catalog=JSON.parse(body.messages[1].content);if(catalog.stage==='script_adaptation')return defaultAuthor(body,ctx);seen.push({stage:catalog.stage,action:catalog.action,messages:body.messages,catalog});const calls=body.messages.flatMap(m=>m.tool_calls||[])
-  if(catalog.memory_index.entries.length&&!calls.some(c=>c.function.name==='read_memory')){
+  const index=catalog.input.memory.index
+  if(index.entries.length&&!calls.some(c=>c.function.name==='read_memory')){
    if(!changed){changed=true;const current=await ctx.projects.memories.read('project',{}, {sessionId:f.context.sessionId});await ctx.projects.memories.change('project',{action:'upsert',key:'tone',title:'风格',content:'新版：只在高潮爆发',kind:'decision',stages:[],expected_revision:current.revision,user_quote:'只在高潮爆发'},f.context)}
-   return reply(catalog.memory_index.entries.map(e=>call('read_memory',{id:e.id})))
+   return reply(index.entries.map(e=>call('read_memory',{id:e.id})))
   }
   return defaultAuthor(body,ctx)
  }})
  await remember(f,'project','tone','旧版：整体沉稳');await f.run('source_analysis');await f.run('script_adaptation');const first=await f.run('shot_design');assert.ok(first.tasks[0].metadata.memory_snapshot_ref)
  const reads=seen.filter(c=>c.stage==='shot_design').flatMap(c=>c.messages.filter(m=>m.role==='tool').map(m=>m.content));assert.ok(reads.some(s=>s.includes('旧版：整体沉稳')));assert.ok(reads.every(s=>!s.includes('新版：只在高潮爆发')))
  for(const item of seen.filter(c=>c.action==='review'))assert.ok(!item.messages.some(m=>(m.tool_calls||[]).some(c=>c.function.name==='submit_candidate')))
- const initial=seen[0].catalog;assert.equal(Object.hasOwn(initial.memory_index.entries[0],'content'),false);await f.run('shot_design');assert.ok(seen.filter(c=>c.stage==='shot_design').some(c=>c.messages.some(m=>m.role==='tool'&&m.content.includes('新版：只在高潮爆发'))))
+ const initial=seen[0].catalog;assert.equal(Object.hasOwn(initial.input.memory.index.entries[0],'content'),false);assert.deepEqual(seen[0].messages.length,2);await f.run('shot_design');assert.ok(seen.filter(c=>c.stage==='shot_design').some(c=>c.messages.some(m=>m.role==='tool'&&m.content.includes('新版：只在高潮爆发'))))
 })
 
 test('记忆变更后失败续接沿用原快照，分页检索不会把所有正文注入',async t=>{
@@ -63,7 +64,7 @@ test('图片使用适用记忆，视频直接发送已编译提示词并保留�
  const f=await fixture(t,{script:'第一章\n张飞进入营帐。'});await remember(f,'engineering','visual','工程色调TOKEN_ENGINE',{stages:['asset_preparation']});await remember(f,'project','visual','本短剧色调TOKEN_PROJECT',{stages:['asset_preparation']});await remember(f,'project','voice','稳定声线TOKEN_VOICE',{stages:['video_render']});await remember(f,'project','plan','只影响规划TOKEN_PLAN',{stages:['script_adaptation']})
  for(const stage of ['source_analysis','script_adaptation','shot_design','asset_preparation'])await f.run(stage)
  const images=f.requests.filter(r=>r.path==='/images/generations');assert.ok(images.length);assert.ok(images.every(r=>r.body.prompt.includes('TOKEN_PROJECT')&&!r.body.prompt.includes('TOKEN_ENGINE')&&!r.body.prompt.includes('TOKEN_PLAN')))
- let p=await f.project();for(const key of ['scenes','character_looks'])for(const asset of p.asset_library[key])await f.edit({kind:'image_select',stage:'asset_preparation',target_id:asset.id,image_id:asset.image_ids[0]});p=await f.project();await f.edit({kind:'confirm_stage',stage:'asset_preparation',expected_revision:projectNodeStates(p).asset_preparation.product_revision})
+ let p=await f.project();for(const key of ['scenes','character_looks'])for(const asset of p.asset_library[key])await f.edit({kind:'image_select',stage:'asset_preparation',target_id:asset.id,image_id:asset.image_ids[0]});p=await f.project();assert.equal(projectNodeStates(await f.project()).asset_preparation.status,'confirmed')
  for(const stage of ['reference_binding','clip_arrangement','video_prompt','video_render'])await f.run(stage)
  const videos=f.requests.filter(r=>r.path==='/videos/generations');assert.ok(videos.every(r=>!r.body.prompt.includes('TOKEN_VOICE')&&!r.body.prompt.includes('TOKEN_PROJECT')));p=await f.project();const snapshot=JSON.parse((await f.projects.documents.readArtifact(f.context.projectId,p.videos[0].input_snapshot_ref)).toString());assert.ok(snapshot.memory_snapshot_ref)
 })

@@ -127,7 +127,7 @@ test('生成审核分别冻结，执行中规则变化不影响当前任务，�
  let updated=false
  const f=await fixture(t,{author:async(body,context)=>{
   const catalog=JSON.parse(body.messages[1].content)
-  if(catalog.stage==='script_adaptation'&&!updated){updated=true;await context.projects.documents.mutate(catalog.project_id,p=>{p.script_adaptation.state.rules=confirmedSettings('GEN_NEW','REVIEW_NEW');return p})}
+  if(catalog.stage==='script_adaptation'&&!updated){updated=true;await context.projects.documents.mutate(f.context.projectId,p=>{p.script_adaptation.state.rules=confirmedSettings('GEN_NEW','REVIEW_NEW');return p})}
   return defaultAuthor(body,context)
  }})
  await f.projects.documents.mutate(f.context.projectId,p=>{p.script_adaptation.state.rules=confirmedSettings('GEN_OLD','REVIEW_OLD');return p})

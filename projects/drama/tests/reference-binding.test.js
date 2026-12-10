@@ -1,12 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {bindReferences} from '../src/node_box/reference_binding/runtime/pipeline.js'
-function project(){return {asset_library:{characters:[{id:'person',name:'巴比堪',image_ids:['img_person'],selected_image_id:null}],scenes:[{id:'place',name:'炮场',image_ids:['img_place'],selected_image_id:null}],props:[],character_looks:[]},asset_requirements:{items:[{id:'req',target_id:'place',status:'pending',image_id:null}]},shot_design:{shots:[{id:'private_shot',sequence:1,revision:1,characters:[{character_id:'person',look_id:null}],scene_id:'place',props:[],reference_images:[]}]},node_states:{asset_preparation:{product_revision:3}}}}
+function project(){return {asset_library:{characters:[{id:'person',name:'巴比堪',image_ids:['img_person'],selected_image_id:null}],scenes:[{id:'place',name:'炮场',image_ids:['img_place'],selected_image_id:null}],props:[],character_looks:[]},shot_design:{shots:[{id:'private_shot',sequence:1,revision:1,characters:[{character_id:'person',look_id:null}],scene_id:'place',props:[],reference_images:[]}]},node_states:{asset_preparation:{product_revision:3}}}}
 
-test('唯一候选直接选用并绑定，需求同步ready，原文档不变',()=>{
+test('唯一候选直接选用并绑定，原文档不变',()=>{
  const p=project(),before=structuredClone(p),bound=bindReferences(p)
  assert.equal(bound.asset_library.characters[0].selected_image_id,'img_person');assert.equal(bound.asset_library.scenes[0].selected_image_id,'img_place')
- assert.deepEqual(bound.shot_design.shots[0].reference_images.map(r=>r.image_id),['img_person','img_place']);assert.equal(bound.asset_requirements.items[0].status,'ready');assert.equal(bound.asset_requirements.items[0].image_id,'img_place');assert.equal(bound.node_states.asset_preparation.product_revision,4);assert.deepEqual(p,before)
+ assert.deepEqual(bound.shot_design.shots[0].reference_images.map(r=>r.image_id),['img_person','img_place']);assert.equal(bound.node_states.asset_preparation.product_revision,4);assert.deepEqual(p,before)
  const repeated=bindReferences(bound);assert.equal(repeated.node_states.asset_preparation.product_revision,4);assert.deepEqual(repeated.shot_design.shots[0].reference_images,bound.shot_design.shots[0].reference_images)
 })
 

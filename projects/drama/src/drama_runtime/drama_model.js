@@ -76,6 +76,13 @@ export const dramaModelSchema = object({
   id, title: text(1), aspect_ratio: aspectRatio, origin_script: text(),
   data: object({
     script_adaptation: node('script_adaptation', 'text', object({ title: {...text(), 'x-model':{minLength:1}}, chapters: {...array(chapter), 'x-model':{minItems:1}} })),
+    // 资产设定：从已确认剧本统一定义四类基础资产的文字设定，分镜按名称引用，出图在分镜之后。
+    asset_design: node('asset_design', 'text', object({
+      characters: array(object({ id, name: text(1), description: text(), voice_description: text() })),
+      clothing: array(object({ id, name: text(1), description: text(), group: text() })),
+      props: array(object({ id, name: text(1), description: text() })),
+      scenes: array(object({ id, name: text(1), description: text(), layout: text(), entrances: text(), landmarks: text() })),
+    })),
     shot_design: node('shot_design', 'text', array(object({
       id, sequence: integer(1), script_revision: integer(1), visual_description: text(),
       characters: array(asset(true)), clothes: array(asset(true)), props: array(asset(true)), scene: asset(true), beats: array(beat),
@@ -96,6 +103,7 @@ export function createDramaModel({ id: projectId, title, aspect_ratio = '9:16', 
   const [width, height] = dimensions[aspect_ratio] || dimensions['9:16'];
   const products = {
     script_adaptation: { title: '', chapters: [] },
+    asset_design: { characters: [], clothing: [], props: [], scenes: [] },
     shot_design: [],
     asset_preparation: { characters: [], props: [], scenes: [], clothes: [] },
     clip_arrangement: { clip_arrangement: { clips: [] } },

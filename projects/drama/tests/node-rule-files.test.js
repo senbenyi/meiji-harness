@@ -39,7 +39,11 @@ test('文本可写结构继承项目字段，审核统一，局部修改从同�
  assert.deepEqual(revision.properties.shot_removals.items.required,['shot_number','reason'])
  assert.equal(generated.properties.assets.properties.characters.items.properties.id,undefined)
  assert.equal(generated.properties.assets.properties.characters.items.properties.voice_description.type,'string')
- for(const action of ['generate','revise'])assert.deepEqual(outputContract('script_adaptation',{},action).required,['title','chapters'])
+ assert.deepEqual(outputContract('script_adaptation',{}).required,['title','chapters'])
+ const script=outputContract('script_adaptation',{},'revise'),chapter=outputContract('script_adaptation',{}).properties.chapters.items
+ assert.deepEqual(script.required,['title','chapter_updates','chapter_additions','chapter_removals','chapter_order'])
+ assert.deepEqual(script.properties.chapter_updates.items.properties.chapter,chapter);assert.deepEqual(script.properties.chapter_additions.items,chapter)
+ assert.deepEqual(outputContract('script_adaptation',{chapter_id:'c1'},'revise'),chapter)
 })
 
 test('仅复制src即可从项目Schema派生约束，冻结任务不受后续Schema变化影响',async t=>{

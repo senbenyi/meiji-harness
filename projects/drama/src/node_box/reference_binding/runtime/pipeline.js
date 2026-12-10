@@ -8,7 +8,6 @@ export function bindReferences(project){
         if(asset.image_ids.length>1)throw new TypeError(`镜头 ${shot.sequence} 的${asset.name}有多张候选图片，请选定使用哪张`)
         asset.selected_image_id=asset.image_ids[0];selectionChanged=true
       }
-      for(const requirement of next.asset_requirements.items)if(requirement.target_id===asset.id&&(requirement.status!=='ready'||requirement.image_id!==asset.selected_image_id)){requirement.status='ready';requirement.image_id=asset.selected_image_id;selectionChanged=true}
       if(!refs.some(r=>r.image_id===asset.selected_image_id))refs.push({image_id:asset.selected_image_id,role})
     }
     for(const actor of shot.characters)add(actor.look_id||actor.character_id,`人物:${actor.character_id}`)

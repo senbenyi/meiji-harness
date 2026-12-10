@@ -92,7 +92,6 @@ const productSchemas = {
     characters: array(
       object({
         ...assetBase,
-        character_plan_id: nullable(id),
         voice_profile: object({
           description: string(),
           reference_audio_ref: optionalRef,
@@ -105,7 +104,6 @@ const productSchemas = {
     scenes: array(
       object({
         ...assetBase,
-        scene_plan_id: nullable(id),
         layout: string(),
         entrances: string(),
         landmarks: string(),
@@ -118,25 +116,6 @@ const productSchemas = {
         clothing_ids: ids,
         prop_ids: ids,
         hair_and_makeup: string(),
-      }),
-    ),
-  }),
-  asset_requirements: object({
-    items: array(
-      object({
-        id,
-        kind: {
-          type: "string",
-          enum: ["character", "clothing", "prop", "scene", "character_look"],
-        },
-        target_id: id,
-        shot_ids: ids,
-        strategy: { type: "string", enum: ["reuse", "import", "generate"] },
-        status: {
-          type: "string",
-          enum: ["pending", "running", "ready", "failed"],
-        },
-        image_id: nullable(id),
       }),
     ),
   }),
@@ -309,11 +288,9 @@ const modelName=(schema,key,name)=>{schema.properties[key]={...schema.properties
 for(const [kind,schema]of Object.entries(productSchemas.asset_library.properties)){
   readonlyFields(schema.items,['id','image_ids','selected_image_id']);
   if(kind==='characters'){
-    readonlyFields(schema.items,['character_plan_id']);
     schema.items.properties.voice_profile['x-model']={name:'voice_description',select:['description']};
   }
   if(kind==='clothing')modelName(schema.items,'group_key','group');
-  if(kind==='scenes')readonlyFields(schema.items,['scene_plan_id']);
   if(kind==='character_looks')for(const [key,name]of [['character_id','character'],['clothing_ids','clothing'],['prop_ids','props']])modelName(schema.items,key,name);
 }
 const modelShots=productSchemas.shot_design.properties.shots,modelShot=modelShots.items,modelBeat=modelShot.properties.beats.items;
@@ -329,7 +306,8 @@ productSchemas.video_prompt.properties.items.items.properties.prompt_ref['x-cont
   promptFields(['integrated_multimodal_description','overall_soundscape','non_diegetic_music']),
 ]};
 projectDocumentSchema['x-model-targets']={
-  script_adaptation:{path:['script_adaptation','data'],chapter:'chapters'},
+  script_adaptation:{path:['script_adaptation','data'],chapter:'chapters',partialArray:'chapters'},
+  asset_design:{path:['asset_library'],content:'assets',omit:['character_looks']},
   shot_design:{path:['shot_design'],related:{assets:['asset_library']},partialArray:'shots'},
   video_prompt:{path:['video_prompt','items','*','prompt_ref'],content:'prompt',unitKey:'clip_id'},
   asset_preparation:{path:['asset_library'],media:'image'},
@@ -376,7 +354,6 @@ export function createProjectDocument({
       scenes: [],
       character_looks: [],
     },
-    asset_requirements: { items: [] },
     shot_design: { shots: [] },
     clip_arrangement: { clips: [] },
     video_prompt: { items: [] },
@@ -443,7 +420,6 @@ export function assertProjectDocument(document) {
     takes = index("takes", document.videos),
     timelines = index("timelines", document.editing.timelines);
   index("episodes", document.episodes);
-  index("requirements", document.asset_requirements.items);
   index("exports", document.delivery.exports);
   requireId(
     "sources",
@@ -490,10 +466,6 @@ export function assertProjectDocument(document) {
       if (new Set(asset.image_ids).size !== asset.image_ids.length)
         failure("image_ids", "图片ID重复");
     }
-  for (const character of document.asset_library.characters)
-    if (character.character_plan_id !== null) failure('characters.character_plan_id', '新人物规划无ID，资产不再引用规划ID');
-  for (const scene of document.asset_library.scenes)
-    if (scene.scene_plan_id !== null) failure('scenes.scene_plan_id', '新场景规划无ID，资产不再引用规划ID');
   for (const look of document.asset_library.character_looks) {
     requireId("characters", look.character_id, "looks.character_id");
     for (const value of look.clothing_ids)
@@ -546,23 +518,6 @@ export function assertProjectDocument(document) {
         requireId("characters", line.speaker_id, "dialogues.speaker_id");
       }
     }
-  }
-  for (const item of document.asset_requirements.items) {
-    requireId(
-      {
-        character: "characters",
-        clothing: "clothing",
-        prop: "props",
-        scene: "scenes",
-        character_look: "character_looks",
-      }[item.kind],
-      item.target_id,
-      "asset_requirements.target_id",
-    );
-    for (const value of item.shot_ids)
-      requireId("shots", value, "asset_requirements.shot_ids");
-    if (item.status === "ready" && !item.image_id)
-      failure("asset_requirements.image_id", "已齐备需求必须指定真实图片ID");
   }
   for (const clip of clips.values()) {
     if (clip.duration_seconds > 15)
@@ -687,14 +642,6 @@ export function editProjectProduct(
       failure("delivery", "交付编辑须包含episodes与delivery");
     next.episodes = structuredClone(value.episodes);
     next.delivery = structuredClone(value.delivery);
-  } else if (stageId === "shot_design") {
-    if (
-      !value ||
-      Object.keys(value).sort().join(",") !== "asset_requirements,shot_design"
-    )
-      failure("shot_design", "分镜编辑须包含shot_design与asset_requirements");
-    next.shot_design = structuredClone(value.shot_design);
-    next.asset_requirements = structuredClone(value.asset_requirements);
   } else if (['script_adaptation'].includes(stageId)) {
     next[stageId].data = structuredClone(value);
     next[stageId].state.checkpoint = null;
