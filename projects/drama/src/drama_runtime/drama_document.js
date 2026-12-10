@@ -119,6 +119,8 @@ const productSchemas = {
       }),
     ),
   }),
+  // 图片生成时所依据的资产文字定义，仅用于提示“描述已改，旧图可能需要重出”，不阻断流程。
+  image_basis: object({ items: array(object({ image_id: id, definition: string() })) }),
   shot_design: object({
     shots: array(
       object({
@@ -354,6 +356,7 @@ export function createProjectDocument({
       scenes: [],
       character_looks: [],
     },
+    image_basis: { items: [] },
     shot_design: { shots: [] },
     clip_arrangement: { clips: [] },
     video_prompt: { items: [] },

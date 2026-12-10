@@ -41,6 +41,9 @@
     "scenes": [],
     "character_looks": []
   },
+  "image_basis": {
+    "items": []
+  },
   "shot_design": {
     "shots": []
   },

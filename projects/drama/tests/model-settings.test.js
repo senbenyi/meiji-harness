@@ -43,8 +43,9 @@ test('制作文本直接使用packages/http-client，根据当前设置发模型
 
 test('文本与主Agent模型均可选本地Claude，并可与GPT切换', async t => {
   const { root, models } = await fixture(t)
-  assert.deepEqual(modelOptions.text.map(o => o.value), ['codex-gpt', 'claude-local', 'qwen3.5:27b'])
-  assert.deepEqual(modelOptions.session.map(o => o.value), ['codex-gpt', 'claude-local'])
+  assert.deepEqual(modelOptions.text.map(o => o.value), ['codex-gpt', 'claude-local', 'grok-local', 'qwen3.5:27b'])
+  assert.deepEqual(modelOptions.session.map(o => o.value), ['codex-gpt', 'claude-local', 'grok-local'])
+  assert.deepEqual(modelOptions.image.map(o => o.value), ['gpt-image', 'grok-image', 'krea2 turbo V2.5'])
   await models.save({ text: { model: 'claude-local' } })
   const fresh = createModelSettings(root)
   assert.equal((await fresh.read()).text.model, 'claude-local')
@@ -99,6 +100,7 @@ test('会话与文本模型声明官方上下文窗口与单次输出上限', as
   }
   assert.deepEqual(modelLimits('text', 'codex-gpt'), { contextWindow: 1_050_000, maxOutputTokens: 128_000 })
   assert.deepEqual(modelLimits('text', 'claude-local'), { contextWindow: 1_000_000, maxOutputTokens: 128_000 })
+  assert.deepEqual(modelLimits('session', 'grok-local'), { contextWindow: 256_000, maxOutputTokens: 64_000 })
   assert.deepEqual(modelLimits('text', 'qwen3.5:27b'), { contextWindow: 262_144, maxOutputTokens: 65_536 })
   assert.equal(modelLimits('text', 'unknown'), null)
 })

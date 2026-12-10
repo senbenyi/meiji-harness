@@ -34,9 +34,13 @@ function kreaImageParameters({ baseUrl, prompt, aspectRatio, quality = 'normal',
   };
 }
 
+// 本地 Grok 生图工具只支持这五种画幅，21:9 就近取 16:9。
+const GROK_ASPECT_RATIOS = { '1:1': '1:1', '4:3': '4:3', '3:4': '3:4', '16:9': '16:9', '9:16': '9:16', '21:9': '16:9' };
+
 export function imageParameters({ baseUrl, model, prompt, aspectRatio, quality, references = [], taskId, apiKey }) {
   if (model === kreaImageModel) return kreaImageParameters({ baseUrl, prompt, aspectRatio, quality, taskId, apiKey });
-  if (model !== 'gpt-image') throw Object.assign(new Error('llm-server 图片模型无效'), { status: 400 });
+  const grok = model === 'grok-image';
+  if (model !== 'gpt-image' && !grok) throw Object.assign(new Error('llm-server 图片模型无效'), { status: 400 });
   if (typeof prompt !== 'string' || !prompt.trim()) throw Object.assign(new Error('需要非空提示词'), { status: 400 });
   if (!Array.isArray(references) || references.length > 5) throw Object.assign(new Error('参考图最多 5 张'), { status: 400 });
   const images = references.map(item => {
@@ -44,16 +48,19 @@ export function imageParameters({ baseUrl, model, prompt, aspectRatio, quality, 
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(item.mime)) throw Object.assign(new Error('参考图需为 PNG、JPG 或 WebP'), { status: 400 });
     return { image_url: `data:${item.mime};base64,${Buffer.from(item.bytes).toString('base64')}` };
   });
-  const text = gptImagePrompt(prompt, aspectRatio);
+  const grokAspect = grok ? GROK_ASPECT_RATIOS[aspectRatio] : undefined;
+  const text = grok ? (aspectRatio === '21:9' ? gptImagePrompt(prompt, aspectRatio) : prompt) : gptImagePrompt(prompt, aspectRatio);
   if (text.length > 32000) throw Object.assign(new Error('提示词最长 32000 个字符'), { status: 400 });
   return {
     url: new URL(`${gatewayBaseUrl(baseUrl)}/images/generations`),
     apiKey: apiKey || 'ollama',
     headers: requestHeaders(taskId, apiKey),
-    body: {
-      model: 'gpt-image', prompt: text, background: 'auto', n: 1, size: 'auto', quality: 'auto', output_format: 'png',
-      ...(images.length ? { images } : {}),
-    },
+    body: grok
+      ? { model, prompt: text, n: 1, ...(grokAspect ? { aspect_ratio: grokAspect } : {}), ...(images.length ? { images } : {}) }
+      : {
+        model: 'gpt-image', prompt: text, background: 'auto', n: 1, size: 'auto', quality: 'auto', output_format: 'png',
+        ...(images.length ? { images } : {}),
+      },
   };
 }
 

@@ -8,11 +8,14 @@ import { createConfiguredModelClient } from '@agent-modules/http-client/configur
 // Qwen3.5-27B 原生上下文262,144、输出65,536，经Ollama时实际窗口还受num_ctx限制。
 const gpt = { value: 'codex-gpt', label: 'GPT', contextWindow: 1_050_000, maxOutputTokens: 128_000 }
 const claude = { value: 'claude-local', label: 'Claude（本地）', contextWindow: 1_000_000, maxOutputTokens: 128_000 }
+// grok-local 由 drama-server 调用本机 Grok Build 自带、已登录的 cursor-agent（默认 grok-4.7-medium，cursor-agent 标注上下文256K；单次输出上限未公开，按64,000保守设置）。
+const grok = { value: 'grok-local', label: 'Grok（本地）', contextWindow: 256_000, maxOutputTokens: 64_000 }
 const qwen = { value: 'qwen3.5:27b', label: 'Qwen3.5 27B', contextWindow: 262_144, maxOutputTokens: 65_536 }
 export const modelOptions = {
-  session: [gpt, claude],
-  text: [gpt, claude, qwen],
-  image: [{ value: 'gpt-image', label: 'GPT Image' }, { value: 'krea2 turbo V2.5', label: 'Krea2 Turbo V2.5' }],
+  session: [gpt, claude, grok],
+  text: [gpt, claude, grok, qwen],
+  // grok-image 由 drama-server 调用本机 Grok Build 的 cursor-agent 内置生图工具，支持参考图与五种画幅。
+  image: [{ value: 'gpt-image', label: 'GPT Image' }, { value: 'grok-image', label: 'Grok Image（本地）' }, { value: 'krea2 turbo V2.5', label: 'Krea2 Turbo V2.5' }],
   video: [{ value: 'MiniMax-H3', label: 'MiniMax H3' }],
 }
 export const settingsSpec = {

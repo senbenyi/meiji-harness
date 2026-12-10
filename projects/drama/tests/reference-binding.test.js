@@ -20,9 +20,11 @@ test('多候选未选择时明确提示，不半保存之前已确定的素材',
  assert.throws(()=>bindReferences(p),/镜头 1 的炮场有多张候选图片/);assert.deepEqual(p,before)
 })
 
-test('确实无图时提示镜头序号与素材名称',()=>{
+test('核心资产可选：无图的素材不绑定也不报错，全部无图时镜头没有参考；参考未变不升镜头版本',()=>{
  const p=project();p.asset_library.characters[0].image_ids=[]
- assert.throws(()=>bindReferences(p),/镜头 1 缺少素材图片：巴比堪/)
+ const bound=bindReferences(p);assert.deepEqual(bound.shot_design.shots[0].reference_images.map(r=>r.image_id),['img_place']);assert.equal(bound.shot_design.shots[0].revision,2)
+ assert.equal(bindReferences(bound).shot_design.shots[0].revision,2)
+ p.asset_library.scenes[0].image_ids=[];const none=bindReferences(p);assert.deepEqual(none.shot_design.shots[0].reference_images,[]);assert.equal(none.shot_design.shots[0].revision,1);assert.equal(none.node_states.asset_preparation.product_revision,3)
 })
 
 test('同一图片用于多个素材时，镜头参考去重',()=>{

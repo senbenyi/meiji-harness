@@ -4,7 +4,8 @@ export function bindReferences(project){
   for(const shot of next.shot_design.shots){const refs=[];const add=(id,role)=>{
       const {asset}=findAsset(next,id)
       if(!asset.selected_image_id){
-        if(!asset.image_ids.length)throw new TypeError(`镜头 ${shot.sequence} 缺少素材图片：${asset.name}`)
+        // 核心资产可选：没有图片的素材不绑定，对应分片按文生视频或首尾帧生成。
+        if(!asset.image_ids.length)return
         if(asset.image_ids.length>1)throw new TypeError(`镜头 ${shot.sequence} 的${asset.name}有多张候选图片，请选定使用哪张`)
         asset.selected_image_id=asset.image_ids[0];selectionChanged=true
       }
@@ -14,7 +15,7 @@ export function bindReferences(project){
     if(shot.scene_id)add(shot.scene_id,'场景布局')
     for(const prop of shot.props){const covered=shot.characters.some(c=>next.asset_library.character_looks.find(l=>l.id===c.look_id)?.prop_ids.includes(prop.prop_id));if(!covered)add(prop.prop_id,`道具:${prop.prop_id}`)}
     if(refs.length>9)throw new TypeError(`镜头 ${shot.sequence} 参考超过9张，请调整造型组合或拆镜`)
-    shot.reference_images=refs;shot.revision++
+    if(JSON.stringify(shot.reference_images)!==JSON.stringify(refs)){shot.reference_images=refs;shot.revision++}
   }
   if(selectionChanged)next.node_states.asset_preparation.product_revision++
   return next

@@ -1,8 +1,10 @@
 import {arrangeClips} from './pipeline.js'
+import {bindReferences} from '../../reference_binding/runtime/pipeline.js'
 
 export async function executeUnit(ctx){const id=ctx.task.metadata.project_id;let project=await this.projects.documents.read(id),result;
-      if(project.node_states.reference_binding.status!=='confirmed')throw new TypeError('请先确认分镜参考')
-      const clips=arrangeClips(project);await this.projects.documents.mutate(id,p=>{ctx.signal.throwIfAborted();p.clip_arrangement.clips=clips;p.node_states.clip_arrangement.product_revision++;return p});result={saved:true,clips:clips.length}
+      if(project.node_states.shot_design.status!=='confirmed')throw new TypeError('请先完成文字分镜')
+      // 核心资产可选：编排前绑定已有素材图片；没有图片的镜头所在分片为文生视频。
+      project=await this.projects.documents.mutate(id,p=>{ctx.signal.throwIfAborted();const bound=bindReferences(p);if(JSON.stringify(bound.shot_design)!==JSON.stringify(p.shot_design)){bound.node_states.shot_design.product_revision++;bound.node_states.reference_binding.product_revision++}bound.node_states.reference_binding.status='confirmed';bound.node_states.reference_binding.reason='已按现有素材图片绑定';bound.clip_arrangement.clips=arrangeClips(bound);bound.node_states.clip_arrangement.product_revision++;return bound});result={saved:true,clips:project.clip_arrangement.clips.length}
 
 return result
 }

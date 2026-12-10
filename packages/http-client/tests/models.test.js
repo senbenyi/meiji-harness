@@ -25,6 +25,22 @@ test('公共接口保留服务真实 HTTP 状态，不套用业务网关错误�
   await assert.rejects(modelClient.complete({ baseUrl, model: 'custom', messages: [], fetchImpl: async () => json({ error: { message: '参数不符' } }, 422) }), error => error.status === 422);
 });
 
+test('grok-image 走 /images/generations，带参考图与 Grok 画幅，21:9 就近取 16:9 并写入提示词', async () => {
+  for (const [aspectRatio, expected] of [['9:16', '9:16'], ['21:9', '16:9']]) {
+    await modelClient.generateImage({ baseUrl, model: 'grok-image', prompt: '定妆照', aspectRatio,
+      references: [{ mime: 'image/png', bytes: Buffer.from('reference') }],
+      fetchImpl: async (url, options) => {
+        assert.equal(new URL(url).pathname, '/v1/images/generations');
+        const body = JSON.parse(options.body);
+        assert.equal(body.model, 'grok-image'); assert.equal(body.aspect_ratio, expected); assert.equal(body.images.length, 1);
+        assert.equal('size' in body, false);
+        assert.equal(body.prompt === '定妆照', aspectRatio === '9:16');
+        return json({ data: [{ b64_json: Buffer.from('图').toString('base64') }] });
+      },
+    });
+  }
+});
+
 for (const model of ['gpt-image', 'krea2 turbo V2.5']) {
   test(`其他 Agent 直接使用 ${model} 公共图片接口，无需项目或任务模型`, async () => {
     const records = [];

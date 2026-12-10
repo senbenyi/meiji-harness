@@ -356,7 +356,7 @@ test('分镜列表可按名称编辑场景、开场状态、节拍和对白，�
 test('素材准备按类型展示用途和中文状态，图片占位与生成导入入口保持可用',async t=>{
  const {root}=fixture(t),p=shotListProject();let submitted
  const view=createProjectDocumentView(root,{project:p,state:{documentStage:'asset_preparation'},request:async(path,options)=>{if(path.startsWith('production/')){submitted=JSON.parse(options.body);return {group_id:'group_test'}}return {project:p}}});t.after(()=>view.dispose())
- assert.deepEqual([...root.querySelectorAll('.production-asset-group')].map(g=>g.dataset.assetKind),['characters','scenes','clothing','props','character_looks'])
+ assert.deepEqual([...root.querySelectorAll('.production-asset-group')].map(g=>g.dataset.assetKind),['characters','scenes','clothing','props'])
  const scenes=[...root.querySelectorAll('[data-asset-kind=scenes] .asset-work-card')]
  assert.match(scenes[0].textContent,/场景图 · 待生成/);assert.match(scenes[0].textContent,/用于：镜头 01/);assert.match(scenes[1].textContent,/场景图 · 待生成/);assert.match(scenes[1].textContent,/用于：镜头 02/);assert.match(scenes[1].textContent,/暂无图片/)
  assert.doesNotMatch(root.textContent,/req_private|target_id|shot_private|pending|strategy/)
@@ -373,6 +373,33 @@ test('素材卡片显示出图任务的真实状态：生成中、排队中、�
  assert.match(card('scene_private_one').textContent,/场景图 · 生成中/);assert.equal(card('scene_private_one').querySelector('.production-asset-status').dataset.generation,'running')
  assert.match(card('scene_private_two').textContent,/场景图 · 排队中/)
  assert.match(card('character_private').textContent,/人物图 · 待选图 · 上次生成失败/);assert.match(card('character_private').querySelector('.production-asset-failure').textContent,/失败原因：图片服务超时/)
+})
+
+test('素材面板说明本步骤可选；图片按旧描述生成时卡片提示可能需要重出',t=>{
+ const {root}=fixture(t),p=shotListProject(),scene=p.asset_library.scenes[0];scene.image_ids=['img_scene'];scene.selected_image_id='img_scene'
+ p.image_basis.items=[{image_id:'img_scene',definition:'旧描述'}]
+ const view=createProjectDocumentView(root,{project:p,state:{documentStage:'asset_preparation'}});t.after(()=>view.dispose())
+ assert.match(root.querySelector('.production-asset-optional').textContent,/本步骤可选：没有图片的镜头按文生视频生成/)
+ assert.match(root.querySelector('[data-asset-id=scene_private_one] .production-asset-outdated').textContent,/资产描述已修改/)
+ assert.equal(root.querySelector('[data-asset-id=scene_private_two] .production-asset-outdated'),null)
+})
+
+test('人物造型紧跟所属人物展示并写明服装道具，人物卡片可一键生成基础图和全部造型',async t=>{
+ const {root}=fixture(t),p=shotListProject();let submitted
+ const asset=(id,name)=>({id,name,description:name,image_ids:[],selected_image_id:null})
+ p.asset_library.clothing=[{...asset('cloth_a','官服'),group_key:''},{...asset('cloth_b','便服'),group_key:''}];p.asset_library.props=[asset('prop_a','手杖')]
+ p.asset_library.character_looks=[{...asset('look_a','上朝'),character_id:'character_private',clothing_ids:['cloth_a'],prop_ids:['prop_a'],hair_and_makeup:''},{...asset('look_b','居家'),character_id:'character_private',clothing_ids:['cloth_b'],prop_ids:[],hair_and_makeup:''}]
+ const view=createProjectDocumentView(root,{project:p,state:{documentStage:'asset_preparation'},request:async(path,options)=>{if(path.startsWith('production/')){submitted=JSON.parse(options.body);return {group_id:'group_test'}}return {project:p}}});t.after(()=>view.dispose())
+ const cards=[...root.querySelectorAll('[data-asset-kind=characters] .asset-work-card')]
+ assert.deepEqual(cards.map(card=>[card.dataset.assetKind,card.dataset.assetId]),[['characters','character_private'],['character_looks','look_a'],['character_looks','look_b']])
+ assert.match(cards[1].textContent,/造型：上朝/);assert.match(cards[1].querySelector('.production-look-parts').textContent,/所属人物：巴比堪；服装：官服；道具：手杖/);assert.match(cards[2].querySelector('.production-look-parts').textContent,/服装：便服$/)
+ const lines=[...cards[0].querySelectorAll('.production-character-look-line')];assert.deepEqual(lines.map(line=>line.textContent),['造型1：上朝，上朝；服装：官服（cloth_a）；道具：手杖（prop_a）','造型2：居家，居家；服装：便服（cloth_b）']);assert.deepEqual(lines.map(line=>line.dataset.lookId),['look_a','look_b'])
+ assert.equal(cards[0].children[1].textContent,'用于故事的稳定定义');assert.equal(cards[0].children[2],lines[0],'造型行紧跟在人物描述下方');assert.doesNotMatch(cards[0].textContent,/共 2 套造型/);assert.equal(cards[1].querySelector('.production-character-look-line'),null)
+assert.ok([...cards[0].querySelectorAll('button')].some(b=>b.textContent==='AI生成基础图'))
+ ;[...cards[0].querySelectorAll('button')].find(b=>b.textContent==='AI生成基础图和全部造型（3 张）').click();await tick()
+ assert.equal(submitted.character_id,'character_private');assert.equal(submitted.regenerate,false);assert.equal(submitted.target_id,undefined)
+ const single=structuredClone(p);single.asset_library.character_looks.pop();view.update(single)
+ const buttons=[...root.querySelectorAll('[data-asset-id=character_private] button')].map(b=>b.textContent);assert.ok(buttons.includes('AI生成造型图（1 张）'));assert.ok(!buttons.some(text=>/基础图和全部造型/.test(text)))
 })
 
 test('素材候选点击放大、Escape关闭且不选图，切换步骤清理预览遮罩',async t=>{

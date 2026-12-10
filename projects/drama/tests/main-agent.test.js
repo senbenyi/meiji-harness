@@ -27,6 +27,15 @@ test('主Agent选本地Claude：登记claude-local模型与显示名，默认模
   assert.deepEqual(calls[1], ['agent-default-model', { provider: mainAgentProvider, model: 'claude-local' }])
 })
 
+test('主Agent选本地Grok：登记grok-local模型、显示名与上限', async () => {
+  const calls = []
+  const ctx = { credentials: { async set() {} }, settings: { async mutate(...args) { calls.push(args) }, async update(...args) { calls.push(args) } } }
+  await configureMainAgent(ctx, { baseUrl: 'http://127.0.0.1:11435/v1', session: { model: 'grok-local' } })
+  const model = calls[0][1][0].value.models[0]
+  assert.deepEqual([model.id, model.name, model.contextWindow, model.maxTokens], ['grok-local', 'Grok（本地）', 256_000, 64_000])
+  assert.deepEqual(calls[1], ['agent-default-model', { provider: mainAgentProvider, model: 'grok-local' }])
+})
+
 test('主Agent设置同步失败不写配置；制作文本选择不改变主Agent', async t => {
   const root = await mkdtemp(join(tmpdir(), 'drama-main-agent-')); t.after(() => rm(root, { recursive: true, force: true }))
   let synced = 0

@@ -1,4 +1,5 @@
 import {element,showPanelDialog} from './ui/panel-dom.js'
+import {requiredAssetIds,imageOutdated} from '../node_box/asset_preparation/ui/asset-definition.js'
 const names={characters:'人物',clothing:'服装',props:'道具',scenes:'场景',character_looks:'人物造型'}
 export function productionControls({root,section,project,stage,command,request,run,openEditor,openFields,openFile,fileUrl,active,assetStates={}}){
  const button=(text,fn)=>{const b=element('button',text);b.type='button';b.onclick=async()=>{try{await fn()}catch(error){const notice=root.querySelector('[role=status]');if(notice){notice.textContent=error.message;notice.hidden=false}}};return b}
@@ -32,24 +33,31 @@ export function productionControls({root,section,project,stage,command,request,r
    }
    openFields(`新增${names[kind]}`,{name:'',description:'',...(kind==='characters'?{voice_description:''}:{})},value=>{const library=structuredClone(project.asset_library),{voice_description,...definition}=value,item={id:kind+'_'+crypto.randomUUID(),...definition,image_ids:[],selected_image_id:null};if(kind==='characters')Object.assign(item,{voice_profile:{description:voice_description,reference_audio_ref:null,revision:0}});if(kind==='clothing')item.group_key='';if(kind==='scenes')Object.assign(item,{layout:'',entrances:'',landmarks:''});library[kind].push(item);return {kind:'product',stage:'asset_preparation',value:library,expected_revision:project.node_states.asset_preparation.product_revision}})
   }
+  controls.append(element('p','本步骤可选：没有图片的镜头按文生视频生成，也可在分片中设置首尾帧；有图片的镜头按参考图生成。','meta production-asset-optional'))
   const add=element('div','','node-ui-buttons');for(const kind of Object.keys(names))add.append(button(`新增${names[kind]}`,()=>addDefinition(kind)));controls.append(add)
   const looks=new Map(project.asset_library.character_looks.map(look=>[look.id,look]))
-  // 镜头直接引用的素材：场景、造型（无造型时为人物）、未并入造型的道具。
-  const needed=new Set(project.shot_design.shots.flatMap(shot=>[shot.scene_id,...shot.characters.map(row=>row.look_id||row.character_id),...shot.props.filter(prop=>!shot.characters.some(row=>looks.get(row.look_id)?.prop_ids.includes(prop.prop_id))).map(prop=>prop.prop_id)]).filter(Boolean))
-  for(const kind of ['characters','scenes','clothing','props','character_looks']){
-   const assets=project.asset_library[kind],group=element('section','','production-asset-group');group.dataset.assetKind=kind;group.append(element('h4',names[kind]));controls.append(group)
-   if(!assets.length)group.append(element('p',`暂无${names[kind]}定义。`,'meta'))
-   for(const asset of assets){const card=element('article','','production-card asset-work-card'),strip=element('div','','production-image-strip'),actions=element('div','','node-ui-buttons');card.dataset.assetId=asset.id;card.append(element('h4',asset.name),element('p',asset.description))
+  const needed=requiredAssetIds(project)
+  const nameOf=(rows,id)=>rows.find(row=>row.id===id)?.name
+  for(const groupKind of ['characters','scenes','clothing','props']){
+   const assets=project.asset_library[groupKind],group=element('section','','production-asset-group');group.dataset.assetKind=groupKind;group.append(element('h4',groupKind==='characters'?'人物与造型':names[groupKind]));controls.append(group)
+   if(!assets.length)group.append(element('p',`暂无${names[groupKind]}定义。`,'meta'))
+   // 人物造型紧跟在所属人物之后展示。
+   const entries=groupKind==='characters'?assets.flatMap(character=>[['characters',character],...project.asset_library.character_looks.filter(look=>look.character_id===character.id).map(look=>['character_looks',look])]):assets.map(asset=>[groupKind,asset])
+   for(const [kind,asset] of entries){const card=element('article','',`production-card asset-work-card${kind==='character_looks'?' asset-look-card':''}`),strip=element('div','','production-image-strip'),actions=element('div','','node-ui-buttons');card.dataset.assetId=asset.id;card.dataset.assetKind=kind;card.append(element('h4',kind==='character_looks'?`造型：${asset.name}`:asset.name),element('p',asset.description))
+    // 人物描述下方逐行列出该人物的每套造型，并关联到具体的服装与道具。
+    if(kind==='characters'){const linked=(rows,ids)=>ids.map(id=>`${nameOf(rows,id)}（${id}）`).join('、');project.asset_library.character_looks.filter(look=>look.character_id===asset.id).forEach((look,index)=>{const line=element('p',[`造型${index+1}：${look.name}`+(look.description?`，${look.description}`:''),`服装：${linked(project.asset_library.clothing,look.clothing_ids)||'未指定'}`,look.prop_ids.length?`道具：${linked(project.asset_library.props,look.prop_ids)}`:'',look.hair_and_makeup?`发型与妆容：${look.hair_and_makeup}`:''].filter(Boolean).join('；'),'meta production-character-look-line');line.dataset.lookId=look.id;card.append(line)})}
+    if(kind==='character_looks')card.append(element('p',[`所属人物：${nameOf(project.asset_library.characters,asset.character_id)}`,`服装：${asset.clothing_ids.map(id=>nameOf(project.asset_library.clothing,id)).join('、')||'未指定'}`,asset.prop_ids.length?`道具：${asset.prop_ids.map(id=>nameOf(project.asset_library.props,id)).join('、')}`:''].filter(Boolean).join('；'),'meta production-look-parts'))
     const generation=assetStates[asset.id],base=asset.selected_image_id?'已选用':asset.image_ids.length?'待选图':needed.has(asset.id)?'待生成':'按需准备'
     // 出图任务的真实状态优先；失败时保留原有图片状态并说明原因。
     const status=generation?.status==='running'?'生成中':generation?.status==='queued'?'排队中':generation?.status==='failed'?(asset.image_ids.length?`${base} · 上次生成失败`:'生成失败'):base
     const statusLine=element('p',`${names[kind]}图 · ${status}`,'production-asset-status');if(generation)statusLine.dataset.generation=generation.status
-    card.append(statusLine);if(generation?.status==='failed'&&generation.reason)card.append(element('p',`失败原因：${generation.reason}`,'error production-asset-failure'))
+    card.append(statusLine);if(imageOutdated(project,kind,asset))card.append(element('p','资产描述已修改，现有图片按旧描述生成，可能需要重新生成。','meta production-asset-outdated'));if(generation?.status==='failed'&&generation.reason)card.append(element('p',`失败原因：${generation.reason}`,'error production-asset-failure'))
     const usedBy=[...project.shot_design.shots].sort((a,b)=>a.sequence-b.sequence).filter(shot=>shot.scene_id===asset.id||shot.props.some(prop=>prop.prop_id===asset.id)||shot.characters.some(character=>{const look=looks.get(character.look_id);return character.character_id===asset.id||character.look_id===asset.id||look?.clothing_ids.includes(asset.id)||look?.prop_ids.includes(asset.id)}))
     card.append(element('p',usedBy.length?'用于：'+usedBy.map(shot=>`镜头 ${String(shot.sequence).padStart(2,'0')}`).join('；'):'尚未关联镜头。','production-asset-usage'))
     if(!asset.image_ids.length)strip.append(element('p','暂无图片','production-image-empty'))
     for(const imageId of asset.image_ids){const item=element('div');const selected=asset.selected_image_id===imageId;item.append(thumbnail(imageUrl(imageId),`${asset.name}候选`),button(selected?'已选用':'选用此图',()=>command({kind:'image_select',stage:'asset_preparation',target_id:asset.id,image_id:imageId})));strip.append(item)}
-    actions.append(inputFile('导入并选用图片','image/png,image/jpeg,image/webp',base64=>command({kind:'image_import',stage:'asset_preparation',target_id:asset.id,base64})),button('从图片库选用',()=>gallery(asset)),button('AI生成此素材',()=>run('asset_preparation',{target_id:asset.id,regenerate:!!asset.image_ids.length})))
+    actions.append(inputFile('导入并选用图片','image/png,image/jpeg,image/webp',base64=>command({kind:'image_import',stage:'asset_preparation',target_id:asset.id,base64})),button('从图片库选用',()=>gallery(asset)),button(kind==='characters'?'AI生成基础图':'AI生成此素材',()=>run('asset_preparation',{target_id:asset.id,regenerate:!!asset.image_ids.length})))
+    if(kind==='characters'){const own=project.asset_library.character_looks.filter(look=>look.character_id===asset.id);if(own.length){const wanted=own.length>1?[asset,...own]:own;actions.append(button(own.length>1?`AI生成基础图和全部造型（${wanted.length} 张）`:'AI生成造型图（1 张）',()=>run('asset_preparation',{character_id:asset.id,regenerate:wanted.every(row=>row.image_ids.length)})))}}
     if(kind==='character_looks'&&asset.selected_image_id)actions.append(button('同时用作人物基础参考',()=>command({kind:'image_select',stage:'asset_preparation',target_id:asset.id,image_id:asset.selected_image_id,use_for_character:true})))
     if(kind==='characters'){
       actions.append(button('编辑稳定声线',()=>openFields('编辑稳定声线',{description:asset.voice_profile.description},value=>{const library=structuredClone(project.asset_library),character=library.characters.find(c=>c.id===asset.id);character.voice_profile.description=value.description;character.voice_profile.revision++;return {kind:'product',stage:'asset_preparation',value:library,expected_revision:project.node_states.asset_preparation.product_revision}})))
