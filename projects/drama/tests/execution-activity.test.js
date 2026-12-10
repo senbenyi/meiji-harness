@@ -24,14 +24,14 @@ test('无工具返回和未接受提交不能显示完成，审核结论仅由�
 })
 
 test('时间线默认显示实际操作，详情保持折叠，用户折叠选择不被更新覆盖',t=>{
- const dom=new JSDOM('<main/>');t.after(()=>dom.window.close());const messages=[{id:'s',group_id:'g',phase:'step',seq:2,node_type:'adaptation_plan',step_kind:'generate',step_name:'生成内容',execution_detail_version:1,status:'done',label:'已完成',operation_status:'completed',activities:executionActivities(trace)}]
+ const dom=new JSDOM('<main/>');t.after(()=>dom.window.close());const messages=[{id:'s',group_id:'g',phase:'step',seq:2,node_type:'script_adaptation',step_kind:'generate',step_name:'生成内容',execution_detail_version:1,status:'done',label:'已完成',operation_status:'completed',activities:executionActivities(trace)}]
  const ui=createTaskOperation(dom.window.document,{getMessage:()=>null,loadMessage:async()=>({input:{original:'完整输入'},result:{}}),copy:async()=>{},onNotify:()=>{}});t.after(()=>ui.dispose());dom.window.document.querySelector('main').append(ui.element);ui.update(groupTaskMessages(messages)[0]);const root=ui.element.shadowRoot
  assert.equal(root.querySelector('[data-expand=process]').open,true);assert.equal(root.querySelector('.step').open,false);assert.equal(root.querySelectorAll('.activity-event').length,4);assert.match(root.textContent,/读取生成规则|第 1–5933 字符|读取范围无效/);assert.equal(root.querySelector('img'),null)
  root.querySelector('[data-expand=process]').open=false;ui.update(groupTaskMessages(messages.map(m=>({...m,label:'更新'})))[0]);assert.equal(root.querySelector('[data-expand=process]').open,false)
 })
 
 test('旧trace只从历史任务所属短剧恢复，compact保留摘要，缓存不改写历史',async()=>{
- const step={id:'step',task_id:'t',kind:'generate',name:'generate',seq:2,step_status:'done',result:{trace:{file_ref:'artifacts/trace.json'}}},task={id:'t',node_type:'adaptation_plan',name:'联合改编',task_status:'completed',metadata:{document_version:4,project_id:'p_history'}},detail={group:{id:'g',source:'ui'},tasks:[task],steps:[step],status:'completed'},before=structuredClone(detail)
+ const step={id:'step',task_id:'t',kind:'generate',name:'generate',seq:2,step_status:'done',result:{trace:{file_ref:'artifacts/trace.json'}}},task={id:'t',node_type:'script_adaptation',name:'联合改编',task_status:'completed',metadata:{document_version:4,project_id:'p_history'}},detail={group:{id:'g',source:'ui'},tasks:[task],steps:[step],status:'completed'},before=structuredClone(detail)
  let reads=0;const events=[{type:'command/run',seq:1,data:{commandId:'event',name:'盒子步骤',args:JSON.stringify({kind:'drama-task-display',phase:'step',group_id:'g',task_id:'t',step_id:'step',seq:2,label:'已完成',status:'done'})}},{type:'command/done',data:{commandId:'event',kind:'success'}}]
  const projects={records:{scope:'drama',tasks:{detail:()=>structuredClone(detail)}},documents:{readArtifact:async(id,ref)=>{assert.equal(id,'p_history');assert.equal(ref,'artifacts/trace.json');reads++;return Buffer.from(JSON.stringify(trace))}},snapshot:()=>{throw Error('不得读取当前短剧')}}
  const ui=createPanelTaskDisplay({sessionController:{resolveAgent:async()=>({agent:{session:{snapshotEvents:()=>events}}})}},projects)
@@ -42,13 +42,13 @@ test('旧trace只从历史任务所属短剧恢复，compact保留摘要，缓�
 })
 
 test('运行中显示实际阶段及等待本轮结果，缺失历史文件如实提示',async()=>{
- const task={id:'t',node_type:'adaptation_plan',name:'联合改编',task_status:'running',metadata:{document_version:4}},step={id:'s',task_id:'t',seq:1,name:'generate',kind:'generate',executor:'ai',step_status:'running'},detail={group:{id:'g'},tasks:[task],steps:[step],status:'running'}
+ const task={id:'t',node_type:'script_adaptation',name:'联合改编',task_status:'running',metadata:{document_version:4}},step={id:'s',task_id:'t',seq:1,name:'generate',kind:'generate',executor:'ai',step_status:'running'},detail={group:{id:'g'},tasks:[task],steps:[step],status:'running'}
  const context=displayContext(detail,task,step);assert.match(context.active_step.name,/生成内容，等待本轮调用结果/);assert.equal(compactDisplay(context).execution_detail_version,1)
 })
 
 test('模拟模型真实生成与独立审核步骤携带当轮动作，原trace可恢复同一摘要',async t=>{
- const f=await fixture(t);await f.run('source_analysis');const detail=await f.run('adaptation_plan'),steps=detail.steps.filter(s=>s.result?.trace)
- assert.ok(steps.length>=4);assert.ok(steps.some(s=>s.result.trace.activities.some(a=>a.title==='读取原著')));assert.ok(steps.some(s=>s.result.trace.activities.some(a=>a.title==='提交审核结论'&&a.detail==='审核通过')))
+ const f=await fixture(t);await f.run('source_analysis');const detail=await f.run('script_adaptation'),steps=detail.steps.filter(s=>s.result?.trace)
+ assert.equal(steps.length,2);assert.ok(steps.every(s=>s.result.trace.activities.every(a=>a.title!=='读取原著')));assert.ok(steps.some(s=>s.result.trace.activities.some(a=>a.title==='提交审核结论'&&a.detail==='审核通过')))
  for(const step of steps){const stored=JSON.parse((await f.projects.documents.readArtifact(f.context.projectId,step.result.trace.file_ref)).toString());assert.deepEqual(step.result.trace.activities,executionActivities(stored))}
 })
 

@@ -32,7 +32,7 @@ test('短剧节点会话展示当次保存输入，完整记录可以复制', as
 
 test('制作节点会话仅展示当次保存的数据，文本不解释成HTML', async t => {
   const result = { output: { segments: [{ title: '当次分段', body: '<img src=x>故事正文' }] } }
-  const { root } = operation(t, 'story_segments', { result })
+  const { root } = operation(t, 'script_adaptation', { result })
   const details = root.querySelector('[data-expand="step:step"]')
   details.open = true; await details.ontoggle()
   assert.match(details.textContent, /当次分段/)

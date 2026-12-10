@@ -6,7 +6,7 @@ import {fixture,defaultAuthor,call,reply} from './helpers/production-fixture.js'
 
 const assets=()=>({characters:[],clothing:[],props:[],scenes:[],character_looks:[]})
 const patch=()=>({assets:assets(),shot_updates:[],shot_additions:[],shot_removals:[],shot_order:[],requirements:[]})
-const shot=(id,sequence)=>({id,sequence,story_segment_id:'segment',beats:[{action:'原动作',dialogues:[{text:'有效原文'}]}]})
+const shot=(id,sequence)=>({id,sequence,beats:[{action:'原动作',dialogues:[{text:'有效原文'}]}]})
 const candidate=()=>({assets:assets(),shots:Array.from({length:9},(_,i)=>shot('shot_'+(i+1),i+1)),requirements:[]})
 
 test('9镜头只修第6镜头，未提及镜头和对白完整保留，输入不被修改',()=>{
@@ -40,7 +40,6 @@ test('不明ID、重复/冲突操作、跨段修改、非法重排与删除全�
  assert.throws(()=>run({shot_removals:[{shot_id:'unknown',reason:'删除'}]}),/不存在/)
  assert.throws(()=>run({shot_updates:[base.shots[0],base.shots[0]]}),/重复/)
  assert.throws(()=>run({shot_updates:[base.shots[0]],shot_removals:[{shot_id:'shot_1',reason:'删除'}]}),/冲突/)
- assert.throws(()=>run({shot_updates:[{...base.shots[0],story_segment_id:'other'}]}),/当前故事段/)
  assert.throws(()=>run({shot_order:['shot_1']}),/完整/)
  assert.throws(()=>run({shot_order:base.shots.map(()=> 'shot_1')}),/完整|重复/)
  assert.throws(()=>run({shot_removals:base.shots.map(s=>({shot_id:s.id,reason:'删除'}))}),/非空/)
@@ -81,9 +80,8 @@ test('实际生成9镜头→局部修订1镜头→完整候选保存并独立审
    return s
   });tool.function.arguments=JSON.stringify(args);return message
  }})
- await f.run('source_analysis');await f.run('adaptation_plan');await f.run('story_segments')
- const segment=(await f.project()).story_segments.segments[0]
- const detail=await f.run('shot_design',{unit_id:segment.id})
+ await f.run('source_analysis');await f.run('script_adaptation');await f.run('script_adaptation')
+ const detail=await f.run('shot_design',{unit_id:'script'})
  assert.equal(mergedReview.shots.length,9)
  for(let i=0;i<9;i++)if(i!==5)assert.deepEqual(mergedReview.shots[i],baseline.shots[i])
  assert.match(mergedReview.shots[5].beats[0].action,/落脚后稳住身体/)

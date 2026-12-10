@@ -1,3 +1,4 @@
+import {projectNodeStates} from '../../../shared/production/production_stages.js'
 import {uid} from '../../shared/production/execution_support.js'
 import {upsert} from '../../../shared/text/source.js'
 
@@ -59,7 +60,6 @@ function compileAssets(project,definitions){
  return {library,changed}
 }
 function compileShot(unit,project,library,content,old,sequence){
- const segment=project.story_segments.segments.find(row=>row.id===unit.segment_id)
  const characters=content.characters.map(row=>{
   const character=find(library.characters,row.name,'characters')
   let look=null
@@ -70,7 +70,7 @@ function compileShot(unit,project,library,content,old,sequence){
   }
   return {character_id:character.id,look_id:look?.id||null,opening_state:row.opening_state}
  })
- return {id:old?.id||uid('shot'),sequence,revision:old?.revision||1,story_segment_id:unit.segment_id,story_segment_revision:segment.revision,
+ return {id:old?.id||uid('shot'),sequence,revision:old?.revision||1,script_revision:projectNodeStates(project).script_adaptation.product_revision,
   scene_id:content.scene===null?null:find(library.scenes,content.scene,'scenes').id,characters,
   props:content.props.map(row=>({prop_id:find(library.props,row.name,'props').id,holder_character_id:row.holder===null?null:find(library.characters,row.holder,'characters').id,opening_state:row.opening_state})),reference_images:old?.reference_images||[],
   beats:content.beats.map((beat,index)=>({id:old?.beats[index]?.id||uid('beat'),...structuredClone(beat),dialogues:beat.dialogues.map((line,lineIndex)=>({id:old?.beats[index]?.dialogues[lineIndex]?.id||uid('line'),speaker_id:find(library.characters,line.speaker,'characters').id,text:line.text,delivery:structuredClone(line.delivery)}))}))}
@@ -83,7 +83,7 @@ function requirements(project,library,shots){
   for(const row of shot.props){const combined=shot.characters.some(c=>library.character_looks.find(l=>l.id===c.look_id)?.prop_ids.includes(row.prop_id));if(!combined)add('prop',row.prop_id,shot.id)}
  }
  const kindMap={character:'characters',character_look:'character_looks',scene:'scenes',prop:'props'}
- const current=new Set(project.shot_design.shots.filter(row=>shots.some(s=>s.story_segment_id===row.story_segment_id)).map(row=>row.id))
+ const current=new Set(project.shot_design.shots.map(row=>row.id))
  return [...targets.values()].map(target=>{
   const old=project.asset_requirements.items.find(row=>row.kind===target.kind&&row.target_id===target.id),asset=library[kindMap[target.kind]].find(row=>row.id===target.id),image=asset.selected_image_id||(asset.image_ids.length===1?asset.image_ids[0]:null)
   return {id:old?.id||uid('requirement'),kind:target.kind,target_id:target.id,shot_ids:[...new Set([...(old?.shot_ids||[]).filter(id=>!current.has(id)),...target.shots])],strategy:image?'reuse':'generate',status:image?'ready':'pending',image_id:image}
@@ -101,7 +101,7 @@ export function compileCandidate(unit,project,output,{action,candidate,mergeRevi
    shot_removals:output.shot_removals.map(row=>({shot_id:at(row.shot_number).id,reason:row.reason})),shot_order:output.shot_order.map(number=>{if(!Number.isSafeInteger(number)||number<1||number>slots.length)throw new TypeError('重排镜头序号不存在：'+number);return slots[number-1].id}),requirements:[]}
   result=mergeRevision(unit,candidate,patch)
  }else{
-  const existing=project.shot_design.shots.filter(row=>row.story_segment_id===unit.segment_id).sort((a,b)=>a.sequence-b.sequence)
+  const existing=[...project.shot_design.shots].sort((a,b)=>a.sequence-b.sequence)
   result={assets:changed,shots:output.shots.map((shot,index)=>compileShot(unit,project,library,shot,existing[index],index+1)),requirements:[]}
  }
  result.requirements=requirements(project,library,result.shots)

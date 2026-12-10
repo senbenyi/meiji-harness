@@ -1,0 +1,150 @@
+{
+  "schema_version": 4,
+  "document_revision": 0,
+  "basic_info": {
+    "id": "p_example",
+    "name": "章节剧本示例",
+    "creation_mode": "剧本",
+    "aspect_ratio": "9:16",
+    "output_language": "zh-CN"
+  },
+  "source": {
+    "current_revision_id": null,
+    "revisions": []
+  },
+  "source_analysis": {
+    "source_revision_id": null,
+    "chapters": [],
+    "coverage_ref": null
+  },
+  "script_adaptation": {
+    "id": "script_adaptation",
+    "type": "ai",
+    "data": {
+      "title": "",
+      "chapters": []
+    },
+    "state": {
+      "status": "empty",
+      "product_revision": 0,
+      "opinion": "",
+      "reason": "",
+      "rules": {
+        "spec": ""
+      },
+      "checkpoint": null,
+      "chapter_reviews": []
+    }
+  },
+  "asset_library": {
+    "characters": [],
+    "clothing": [],
+    "props": [],
+    "scenes": [],
+    "character_looks": []
+  },
+  "asset_requirements": {
+    "items": []
+  },
+  "shot_design": {
+    "shots": []
+  },
+  "clip_arrangement": {
+    "clips": []
+  },
+  "video_prompt": {
+    "items": []
+  },
+  "videos": [],
+  "editing": {
+    "preview_ref": null,
+    "timelines": []
+  },
+  "episodes": [],
+  "delivery": {
+    "settings": {
+      "width": 1080,
+      "height": 1920,
+      "fps": 24,
+      "subtitle_mode": "sidecar",
+      "normalize_audio": true
+    },
+    "exports": []
+  },
+  "node_states": {
+    "project": {
+      "status": "empty",
+      "product_revision": 0,
+      "opinion": "",
+      "reason": ""
+    },
+    "source_analysis": {
+      "status": "empty",
+      "product_revision": 0,
+      "opinion": "",
+      "reason": ""
+    },
+    "shot_design": {
+      "status": "empty",
+      "product_revision": 0,
+      "opinion": "",
+      "reason": "",
+      "rules": {
+        "spec": ""
+      },
+      "checkpoint": null
+    },
+    "asset_preparation": {
+      "status": "empty",
+      "product_revision": 0,
+      "opinion": "",
+      "reason": "",
+      "rules": {
+        "spec": ""
+      }
+    },
+    "reference_binding": {
+      "status": "empty",
+      "product_revision": 0,
+      "opinion": "",
+      "reason": ""
+    },
+    "clip_arrangement": {
+      "status": "empty",
+      "product_revision": 0,
+      "opinion": "",
+      "reason": ""
+    },
+    "video_prompt": {
+      "status": "empty",
+      "product_revision": 0,
+      "opinion": "",
+      "reason": "",
+      "rules": {
+        "spec": ""
+      },
+      "checkpoint": null
+    },
+    "video_render": {
+      "status": "empty",
+      "product_revision": 0,
+      "opinion": "",
+      "reason": "",
+      "rules": {
+        "spec": ""
+      }
+    },
+    "editing": {
+      "status": "empty",
+      "product_revision": 0,
+      "opinion": "",
+      "reason": ""
+    },
+    "delivery": {
+      "status": "empty",
+      "product_revision": 0,
+      "opinion": "",
+      "reason": ""
+    }
+  }
+}

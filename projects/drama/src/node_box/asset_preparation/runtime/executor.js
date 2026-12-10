@@ -29,7 +29,9 @@ export class ImageProductionExecutor extends UnitProductionExecutor {
     for(const imageId of referenceIds)references.push({bytes:await images.read(imageId),mime:'image/png'})
     const related=kind==='character_looks'?[asset.character_id,...asset.clothing_ids,...asset.prop_ids].map(target=>findAsset(project,target).asset):[]
     const remembered=await mediaMemory(projects,ctx.task)
-    const prompt=[remembered,await actionRules('asset_preparation','generate',project.node_states.asset_preparation.rules.generate),`目标类型:${kind}\n${JSON.stringify(asset)}`,`组合定义:${JSON.stringify(related)}`,`参考图顺序与用途:${JSON.stringify(referenceIds.map((image_id,index)=>({reference:index+1,image_id,subjects:related.filter(a=>a.selected_image_id===image_id).map(a=>({id:a.id,name:a.name,kind:findAsset(project,a.id).kind}))})))}`,ctx.task.metadata.instruction].filter(Boolean).join('\n\n')
+    const basis=ctx.task.metadata.rule_snapshot_ref?await readJSON(projects,id,ctx.task.metadata.rule_snapshot_ref):null
+    const rules=basis?.action_rules?.generate||(!basis?await actionRules('asset_preparation','generate',project.node_states.asset_preparation.rules):'')
+    const prompt=[remembered,rules,`目标类型:${kind}\n${JSON.stringify(asset)}`,`组合定义:${JSON.stringify(related)}`,`参考图顺序与用途:${JSON.stringify(referenceIds.map((image_id,index)=>({reference:index+1,image_id,subjects:related.filter(a=>a.selected_image_id===image_id).map(a=>({id:a.id,name:a.name,kind:findAsset(project,a.id).kind}))})))}`,ctx.task.metadata.instruction].filter(Boolean).join('\n\n')
     const inputRef=await projects.documents.writeArtifact(id,JSON.stringify({memory_snapshot_ref:ctx.task.metadata.memory_snapshot_ref||null,prompt,reference_image_ids:referenceIds,model:config.image.model}),{extension:'json'})
     ctx.recordPrompt({model:config.image.model,messages:[{role:'user',content:JSON.stringify({input_ref:inputRef})}],input:{input_ref:inputRef,target_id:asset.id,reference_image_ids:referenceIds}})
     let image

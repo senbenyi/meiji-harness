@@ -8,11 +8,9 @@ export function renderShotList(section,project,{editShot,editBeat,editDialogue})
  const number=shot=>String(shot.sequence).padStart(2,'0')
  const button=(label,action)=>{const control=element('button',label);control.type='button';control.onclick=action;return control}
  const field=(parent,label,text)=>{if(text){const row=element('p','','production-shot-field'),name=element('strong',label+'：');row.append(name,document.createTextNode(text));parent.append(row)}}
- section.append(element('p',`${project.story_segments.segments.length} 个故事段 · ${shots.length} 个镜头 · 预计 ${time(duration(shots))}`,'production-shot-summary'))
- for(const segment of [...project.story_segments.segments].sort((a,b)=>a.sequence-b.sequence)){
-  const items=shots.filter(shot=>shot.story_segment_id===segment.id),group=element('details','','production-shot-group'),summary=element('summary')
-  group.open=true;summary.append(element('h4',`故事第 ${segment.sequence} 段 · ${segment.title}`),element('span',`${items.length} 个镜头 · ${time(duration(items))}`,'meta'));group.append(summary)
-  if(!items.length)group.append(element('p','本段暂无镜头。','production-empty'))
+ section.append(element('p',`完整剧本 · ${shots.length} 个镜头 · 预计 ${time(duration(shots))}`,'production-shot-summary'))
+ const items=shots,group=element('div','','production-shot-group')
+ if(!items.length)group.append(element('p','暂无镜头。','production-empty'))
   for(const shot of items){
    const card=element('article','','production-card production-shot-card'),scene=shot.scene_id?names.get(shot.scene_id):'未指定场景',head=element('div','','section-head')
    head.append(element('h4',`镜头 ${number(shot)} · ${scene}`),button('编辑镜头',()=>editShot(shot)));card.append(head)
@@ -29,6 +27,5 @@ export function renderShotList(section,project,{editShot,editBeat,editDialogue})
    })
    group.append(card)
   }
-  section.append(group)
- }
+ section.append(group)
 }

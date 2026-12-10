@@ -77,7 +77,7 @@ test('压缩漏来源被拒绝，压缩中人工改动不会发布旧摘要',asy
 
 test('整理harness-http检查标识/归属/幂等并分页原始记录，长记忆制作前自动压缩冻结',async t=>{
  const f=await fixture(t,{author:author()});for(let i=0;i<25;i++)await put(f,'pref'+i,'视觉偏好'+i)
- await f.run('source_analysis');const detail=await f.run('adaptation_plan'),snapshot=JSON.parse((await f.projects.documents.readArtifact(f.context.projectId,detail.tasks[0].metadata.memory_snapshot_ref)).toString());assert.equal(snapshot.digest.source_ids.length,25);assert.ok(f.calls.some(c=>c.stage==='adaptation_plan'&&c.messages[1].content.includes('memory_brief')))
+ await f.run('source_analysis');const script=await f.run('script_adaptation');assert.equal(script.tasks[0].metadata.memory_snapshot_ref,undefined);assert.equal((await f.production.memoryMaintenance.history(f.context,'project')).entries.length,0);const detail=await f.run('shot_design'),snapshot=JSON.parse((await f.projects.documents.readArtifact(f.context.projectId,detail.tasks[0].metadata.memory_snapshot_ref)).toString());assert.equal(snapshot.digest.source_ids.length,25);assert.ok(f.calls.some(c=>c.stage==='shot_design'&&c.messages[1].content.includes('memory_brief')))
  const url=`${f.api}/production-memory-maintenance?session_id=${f.context.sessionId}&scope=project`,input={action:'compress',scope:'project',request_id:'repeat'}
  let response=await fetch(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(input)});assert.equal(response.status,403)
  const post=async value=>(await fetch(url,{method:'POST',headers:{'content-type':'application/json','x-drama-request':'1'},body:JSON.stringify(value)})).json();const first=await post(input);await f.production.memoryMaintenance.wait(first.group_id);assert.equal((await post(input)).group_id,first.group_id);assert.match((await post({...input,action:'reconcile'})).message,/同一请求/)
@@ -88,7 +88,7 @@ test('整理harness-http检查标识/归属/幂等并分页原始记录，长记
 
 test('续接旧任务保留原快照，不为后来新增的长记忆启动压缩',async t=>{
  let fail=true;const normal=author(),f=await fixture(t,{author:async(body,ctx)=>{const catalog=JSON.parse(body.messages[1].content);if(!catalog.mode&&fail)throw new Error('模拟文本服务失败');return normal(body,ctx)}})
- await f.run('source_analysis');const started=await f.production.run('adaptation_plan',{}, {...f.context,requestId:randomUUID()}),failed=await f.production.wait(started.group_id);assert.equal(failed.status,'failed');for(let i=0;i<25;i++)await put(f,'later_'+i,'后来的视频偏好'+i);fail=false;const resumed=await f.run('adaptation_plan',{resume_of:started.group_id});assert.equal(resumed.tasks[0].metadata.memory_snapshot_ref,failed.tasks[0].metadata.memory_snapshot_ref);assert.equal((await f.production.memoryMaintenance.history(f.context,'project')).entries.length,0)
+ await f.run('source_analysis');const started=await f.production.run('script_adaptation',{}, {...f.context,requestId:randomUUID()}),failed=await f.production.wait(started.group_id);assert.equal(failed.status,'failed');for(let i=0;i<25;i++)await put(f,'later_'+i,'后来的视频偏好'+i);fail=false;const resumed=await f.run('script_adaptation',{resume_of:started.group_id});assert.equal(resumed.tasks[0].metadata.memory_snapshot_ref,failed.tasks[0].metadata.memory_snapshot_ref);assert.equal((await f.production.memoryMaintenance.history(f.context,'project')).entries.length,0)
 })
 
 

@@ -7,7 +7,7 @@ REPO="$(cd "$(dirname "$0")" && pwd -P)"
 source "$REPO/scripts/project-path.sh"
 PROJECT="$(select_project "$REPO" "${1:-${AGENT_PROJECT:-}}")"
 PLUGIN="$REPO/projects/$PROJECT"
-HARNESS="${HARNESS_DIR:-$(dirname "$REPO")/deepseek-harness}"
+HARNESS="${HARNESS_DIR:-$(dirname "$REPO")/../deepseek-harness}"
 export DSH_HOME="${DSH_HOME:-$HOME/.dsh}"
 
 fail() { echo "重启失败：$*" >&2; exit 1; }

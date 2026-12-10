@@ -41,6 +41,23 @@ test('制作文本直接使用packages/http-client，根据当前设置发模型
   assert.deepEqual(request.body.messages, [{ role: 'user', content: '测试' }])
 })
 
+test('文本与主Agent模型均可选本地Claude，并可与GPT切换', async t => {
+  const { root, models } = await fixture(t)
+  assert.deepEqual(modelOptions.text.map(o => o.value), ['codex-gpt', 'claude-local', 'qwen3.5:27b'])
+  assert.deepEqual(modelOptions.session.map(o => o.value), ['codex-gpt', 'claude-local'])
+  await models.save({ text: { model: 'claude-local' } })
+  const fresh = createModelSettings(root)
+  assert.equal((await fresh.read()).text.model, 'claude-local')
+  let body
+  await fresh.complete({ messages: [{ role: 'user', content: '测试' }], fetchImpl: async (_, options) => {
+    body = JSON.parse(options.body)
+    return new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: '成功' } }] }), { status: 200 })
+  } })
+  assert.equal(body.model, 'claude-local')
+  await models.save({ text: { model: 'codex-gpt' } })
+  assert.equal((await createModelSettings(root).read()).text.model, 'codex-gpt')
+})
+
 test('设置HTTP独立于短剧会话：鉴权、请求标识、保存与恢复', async t => {
   const { root } = await fixture(t)
   const handler = createProjectHttpHandler({ root }, { authorize: req => req.headers['x-test-user'] ? null : 401 })
@@ -72,4 +89,16 @@ test('四类模型UI显示主Agent GPT，保存失败回退原选择', async t =
   await text.onchange()
   assert.equal(text.value, 'codex-gpt')
   assert.match(root.textContent, /保存失败/)
+})
+
+test('会话与文本模型声明官方上下文窗口与单次输出上限', async () => {
+  const { modelLimits } = await import('../src/settings/model-settings.js')
+  for (const kind of ['session', 'text']) for (const option of modelOptions[kind]) {
+    assert.ok(Number.isSafeInteger(option.contextWindow) && option.contextWindow > option.maxOutputTokens, option.value)
+    assert.ok(Number.isSafeInteger(option.maxOutputTokens) && option.maxOutputTokens > 0, option.value)
+  }
+  assert.deepEqual(modelLimits('text', 'codex-gpt'), { contextWindow: 1_050_000, maxOutputTokens: 128_000 })
+  assert.deepEqual(modelLimits('text', 'claude-local'), { contextWindow: 1_000_000, maxOutputTokens: 128_000 })
+  assert.deepEqual(modelLimits('text', 'qwen3.5:27b'), { contextWindow: 262_144, maxOutputTokens: 65_536 })
+  assert.equal(modelLimits('text', 'unknown'), null)
 })

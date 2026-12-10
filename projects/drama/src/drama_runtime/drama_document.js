@@ -2,6 +2,7 @@ import {projectNodeStates} from '../shared/production/production_stages.js'
 import { validateDocumentSchema } from "./document_validation.js";
 import { projectStages } from "../shared/production/production_stages.js";
 import { dramaModelSchema, createDramaModel } from './drama_model.js';
+import {nodeRulesSchema,assertRuleBook} from './rule_book.js';
 
 // V4短剧数据契约。此模块不创建节点、不调用模型、不迁移磁盘文件。
 const string = (minLength = 0) => ({ type: "string", minLength });
@@ -46,7 +47,7 @@ const nodeState = (stage) => object({
   product_revision: integer(),
   opinion: string(),
   reason: string(),
-  ...(stage.kind !== 'program' ? { rules: object({ generate: string(), review: string(), revise: string() }) } : {}),
+  ...(stage.kind !== 'program' ? { rules: nodeRulesSchema } : {}),
   ...(stage.kind === 'ai' ? { checkpoint: nullable(
     object({
       task_id: id,
@@ -86,19 +87,7 @@ const productSchemas = {
     ),
     coverage_ref: optionalRef,
   }),
-  adaptation_plan: dramaModelSchema.properties.data.properties.adaptation_plan,
-  story_segments: object({
-    segments: array(
-      object({
-        id,
-        sequence: integer(1),
-        revision: integer(1),
-        title: string(1),
-        body_ref: ref,
-        continuity_ref: optionalRef,
-      }),
-    ),
-  }),
+  script_adaptation: dramaModelSchema.properties.data.properties.script_adaptation,
   asset_library: object({
     characters: array(
       object({
@@ -157,8 +146,7 @@ const productSchemas = {
         id,
         sequence: integer(1),
         revision: integer(1),
-        story_segment_id: id,
-        story_segment_revision: integer(1),
+        script_revision: integer(1),
         scene_id: nullable(id),
         characters: array(
           object({
@@ -311,9 +299,42 @@ export const projectDocumentSchema = object({
   }),
   ...productSchemas,
   node_states: object(
-    Object.fromEntries(projectStages.filter(stage=>stage.id!=='adaptation_plan').map((stage) => [stage.id, nodeState(stage)])),
+    Object.fromEntries(projectStages.filter(stage=>!['script_adaptation'].includes(stage.id)).map((stage) => [stage.id, nodeState(stage)])),
   ),
 });
+
+// 模型使用同一项目Schema的可写内容投影；这些注解不改变落盘字段。
+const readonlyFields=(schema,keys)=>{for(const key of keys)schema.properties[key]={...schema.properties[key],readOnly:true}};
+const modelName=(schema,key,name)=>{schema.properties[key]={...schema.properties[key],'x-model':{name}}};
+for(const [kind,schema]of Object.entries(productSchemas.asset_library.properties)){
+  readonlyFields(schema.items,['id','image_ids','selected_image_id']);
+  if(kind==='characters'){
+    readonlyFields(schema.items,['character_plan_id']);
+    schema.items.properties.voice_profile['x-model']={name:'voice_description',select:['description']};
+  }
+  if(kind==='clothing')modelName(schema.items,'group_key','group');
+  if(kind==='scenes')readonlyFields(schema.items,['scene_plan_id']);
+  if(kind==='character_looks')for(const [key,name]of [['character_id','character'],['clothing_ids','clothing'],['prop_ids','props']])modelName(schema.items,key,name);
+}
+const modelShots=productSchemas.shot_design.properties.shots,modelShot=modelShots.items,modelBeat=modelShot.properties.beats.items;
+readonlyFields(modelShot,['id','sequence','revision','script_revision','reference_images']);
+modelName(modelShot,'scene_id','scene');
+for(const [schema,pairs]of [[modelShot.properties.characters.items,[['character_id','name'],['look_id','look']]],[modelShot.properties.props.items,[['prop_id','name'],['holder_character_id','holder']]],[modelBeat.properties.dialogues.items,[['speaker_id','speaker']]]])for(const [key,name]of pairs)modelName(schema,key,name);
+readonlyFields(modelBeat,['id']);readonlyFields(modelBeat.properties.dialogues.items,['id']);
+modelShots['x-model']={minItems:1};modelShot.properties.beats['x-model']={minItems:1};
+modelBeat.properties.duration_seconds['x-model']={exclusiveMinimum:0,maximum:15};
+const promptFields=keys=>object(Object.fromEntries(keys.map(key=>[key,string()])));
+productSchemas.video_prompt.properties.items.items.properties.prompt_ref['x-content-schema']={oneOf:[
+  promptFields(['subject_definitions','summary','retention_analysis','detailed_description','overall_soundscape','non_diegetic_music']),
+  promptFields(['integrated_multimodal_description','overall_soundscape','non_diegetic_music']),
+]};
+projectDocumentSchema['x-model-targets']={
+  script_adaptation:{path:['script_adaptation','data'],chapter:'chapters'},
+  shot_design:{path:['shot_design'],related:{assets:['asset_library']},partialArray:'shots'},
+  video_prompt:{path:['video_prompt','items','*','prompt_ref'],content:'prompt',unitKey:'clip_id'},
+  asset_preparation:{path:['asset_library'],media:'image'},
+  video_render:{path:['videos'],media:'video'},
+};
 
 export function createProjectDocument({
   id: projectId,
@@ -347,8 +368,7 @@ export function createProjectDocument({
       chapters: [],
       coverage_ref: null,
     },
-    adaptation_plan: createDramaModel({id:projectId,title:name,aspect_ratio}).data.adaptation_plan,
-    story_segments: { segments: [] },
+    script_adaptation: createDramaModel({id:projectId,title:name,aspect_ratio}).data.script_adaptation,
     asset_library: {
       characters: [],
       clothing: [],
@@ -374,14 +394,14 @@ export function createProjectDocument({
       exports: [],
     },
     node_states: Object.fromEntries(
-      projectStages.filter(stage=>stage.id!=='adaptation_plan').map((stage) => [
+      projectStages.filter(stage=>!['script_adaptation'].includes(stage.id)).map((stage) => [
         stage.id,
         {
           status: "empty",
           product_revision: 0,
           opinion: "",
           reason: "",
-          ...(stage.kind !== 'program' ? { rules: { generate: "", review: "", revise: "" } } : {}),
+          ...(stage.kind !== 'program' ? { rules: { spec: "" } } : {}),
           ...(stage.kind === 'ai' ? { checkpoint: null } : {}),
         },
       ]),
@@ -397,6 +417,7 @@ function failure(path, message) {
 }
 export function assertProjectDocument(document) {
   validateDocumentSchema(projectDocumentSchema, document);
+  for(const state of Object.values(projectNodeStates(document)))if(state.rules?.book)assertRuleBook(state.rules.book);
   const indexes = new Map();
   const index = (name, rows) => {
     const map = new Map();
@@ -413,7 +434,7 @@ export function assertProjectDocument(document) {
   };
   const sources = index("sources", document.source.revisions),
     chapters = index("chapters", document.source_analysis.chapters);
-  const segments = index("segments", document.story_segments.segments);
+  if (document.script_adaptation.data.chapters.length && !document.script_adaptation.data.title.trim()) failure("script_adaptation", "剧本标题不能为空");
   for (const [key, rows] of Object.entries(document.asset_library))
     index(key, rows);
   const shots = index("shots", document.shot_design.shots),
@@ -449,6 +470,7 @@ export function assertProjectDocument(document) {
     )
       failure("source_analysis.chapters.body", "分段正文长度与原稿不一致");
   }
+  index('script_chapters',document.script_adaptation.data.chapters);
   const assetIds = new Set();
   for (const rows of Object.values(document.asset_library))
     for (const asset of rows) {
@@ -480,7 +502,6 @@ export function assertProjectDocument(document) {
       requireId("props", value, "looks.prop_ids");
   }
   for (const [name, rows] of [
-    ["story_segments.segments", document.story_segments.segments],
     ["shot_design.shots", document.shot_design.shots],
     ["clip_arrangement.clips", document.clip_arrangement.clips],
   ]) {
@@ -494,7 +515,7 @@ export function assertProjectDocument(document) {
   const beatIndex = new Map(),
     dialogueIds = new Set();
   for (const shot of shots.values()) {
-    requireId("segments", shot.story_segment_id, "shots.story_segment_id");
+    if (!document.script_adaptation.data.chapters.length) failure("shots", "镜头缺少完整剧本");
     requireId("scenes", shot.scene_id, "shots.scene_id");
     for (const row of shot.characters) {
       requireId("characters", row.character_id, "shots.characters");
@@ -656,7 +677,7 @@ export function editProjectProduct(
   const stage = projectStages.find((row) => row.id === stageId);
   if (!stage) failure("stage", "未知制作步骤");
   const current = projectNodeStates(document)[stageId];
-  if (stageId !== 'adaptation_plan' && expectedRevision !== current.product_revision)
+  if (expectedRevision !== current.product_revision)
     throw Object.assign(new Error("产物已被修改，请刷新后重新编辑"), {
       code: "EDIT_CONFLICT",
     });
@@ -674,17 +695,18 @@ export function editProjectProduct(
       failure("shot_design", "分镜编辑须包含shot_design与asset_requirements");
     next.shot_design = structuredClone(value.shot_design);
     next.asset_requirements = structuredClone(value.asset_requirements);
-  } else if (stageId === 'adaptation_plan') {
-    next.adaptation_plan.data = structuredClone(value);
-    next.adaptation_plan.state.checkpoint = null;
+  } else if (['script_adaptation'].includes(stageId)) {
+    next[stageId].data = structuredClone(value);
+    next[stageId].state.checkpoint = null;
+    next[stageId].state.chapter_reviews=current.chapter_reviews.filter(review=>value.chapters.some(ch=>ch.id===review.id&&ch.title===review.title&&ch.body===review.body));
   } else next[stage.field] = structuredClone(value);
   next.document_revision++;
   projectNodeStates(next)[stageId] = {
     ...current,
-    ...(stageId!=='adaptation_plan'?{product_revision: current.product_revision + 1}:{}),
+    product_revision: current.product_revision + 1,
     status: "draft",
     reason: "人工修改，待重新核对",
-    ...(stageId==='adaptation_plan'?{checkpoint:null}:{}),
+    ...(['script_adaptation'].includes(stageId)?{checkpoint:null}:{}),
   };
   if (stageId === "shot_design" || stageId === "reference_binding") {
     const other =

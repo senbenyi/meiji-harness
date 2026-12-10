@@ -17,11 +17,11 @@ test('新存储只保存V3文档，10MiB原稿外置且短剧JSON不含正文副
 })
 
 test('程序步骤拒绝保存模型规则，文本补充规则仍可保存且不引入执行状态缓存',async t=>{
- const {store}=await fixture(t),p=await store.create({name:'按类型保存状态'}),rules={generate:'保留原著',review:'核对正文',revise:'只修有效问题'}
+ const {store}=await fixture(t),p=await store.create({name:'按类型保存状态'}),rules={spec:'保留原著，核对正文'}
  await assert.rejects(store.saveRules(p.basic_info.id,'source_analysis',rules,{previous:undefined}),/不使用模型补充规则/)
- const next=await store.saveRules(p.basic_info.id,'story_segments',rules,{previous:projectNodeStates(p).story_segments.rules})
- assert.deepEqual(projectNodeStates(next).story_segments.rules,rules);assert.equal(Object.hasOwn(projectNodeStates(next).source_analysis,'rules'),false)
- assert.equal(Object.hasOwn(projectNodeStates(next).story_segments,'last_execution'),false)
+ const next=await store.saveRules(p.basic_info.id,'script_adaptation',rules,{previous:projectNodeStates(p).script_adaptation.rules})
+ assert.deepEqual(projectNodeStates(next).script_adaptation.rules,rules);assert.equal(Object.hasOwn(projectNodeStates(next).source_analysis,'rules'),false)
+ assert.equal(Object.hasOwn(projectNodeStates(next).script_adaptation,'last_execution'),false)
 })
 
 test('原稿人工修改创建新版本，旧来源文件及引用保持不变',async t=>{
@@ -32,29 +32,26 @@ test('原稿人工修改创建新版本，旧来源文件及引用保持不变',
  await assert.rejects(store.replaceSource(p.basic_info.id,'迟到覆盖',{expectedRevision:0}),{code:'EDIT_CONFLICT'})
 })
 
-test('新改编节点持久保存与重读，不要求或保存版本字段',async t=>{
- const {store}=await fixture(t),p=await store.create({name:'编辑'}),plan={...p.adaptation_plan.data,style:'人工调整改编目标'}
- const next=await store.saveProduct(p.basic_info.id,'adaptation_plan',plan)
- assert.deepEqual((await store.read(p.basic_info.id)).adaptation_plan.data,plan)
- assert.equal(next.adaptation_plan.state.status,'draft')
- await store.saveProduct(p.basic_info.id,'adaptation_plan',{...plan,style:'再次调整'},{expectedRevision:999})
- assert.equal((await store.read(p.basic_info.id)).adaptation_plan.data.style,'再次调整')
- assert.equal(Object.hasOwn(next.adaptation_plan.state,'product_revision'),false)
+test('完整剧本持久保存与重读，拒绝过期版本',async t=>{
+ const {store}=await fixture(t),p=await store.create({name:'编辑'}),id=p.basic_info.id
+ const next=await store.saveProduct(id,'script_adaptation',{title:'新剧本',chapters:[{id:'chapter_one',title:'开场',body:{$text:'内景 日。甲走进来。'}}]},{expectedRevision:0})
+ assert.deepEqual((await store.read(id)).script_adaptation.data,next.script_adaptation.data)
+ assert.equal(next.script_adaptation.state.status,'draft');assert.equal(next.script_adaptation.state.product_revision,1)
+ await assert.rejects(store.saveProduct(id,'script_adaptation',{...next.script_adaptation.data,title:'迟到标题'},{expectedRevision:0}),{code:'EDIT_CONFLICT'})
 })
 
-test('改编规划按写入队列顺序保存，后一次内容生效',async t=>{
+test('并发编辑同一完整剧本只有一个版本成功',async t=>{
  const {store}=await fixture(t),p=await store.create({name:'并发'})
- const results=await Promise.allSettled(['甲','乙'].map(style=>store.saveProduct(p.basic_info.id,'adaptation_plan',{...p.adaptation_plan.data,style})))
- assert.equal(results.filter(row=>row.status==='fulfilled').length,2)
- assert.equal((await store.read(p.basic_info.id)).adaptation_plan.data.style,'乙')
+ const results=await Promise.allSettled(['甲','乙'].map(title=>store.saveProduct(p.basic_info.id,'script_adaptation',{title,chapters:[{id:'chapter_one',title:'开场',body:{$text:'完整剧本'}}]},{expectedRevision:0})))
+ assert.equal(results.filter(row=>row.status==='fulfilled').length,1);assert.equal(results.find(row=>row.status==='rejected').reason.code,'EDIT_CONFLICT')
 })
 
 test('意见编辑也有旧值保护，产物保存不会清除意见',async t=>{
  const {store}=await fixture(t),p=await store.create({name:'意见'})
- await store.saveOpinion(p.basic_info.id,'story_segments','保留原话',{previous:''})
- await store.saveProduct(p.basic_info.id,'story_segments',{segments:[]},{expectedRevision:0})
- assert.equal((await store.read(p.basic_info.id)).node_states.story_segments.opinion,'保留原话')
- await assert.rejects(store.saveOpinion(p.basic_info.id,'story_segments','覆盖',{previous:''}),{code:'EDIT_CONFLICT'})
+ await store.saveOpinion(p.basic_info.id,'script_adaptation','保留原话',{previous:''})
+ await store.saveProduct(p.basic_info.id,'script_adaptation',{title:'',chapters:[]},{expectedRevision:0})
+ assert.equal((await store.read(p.basic_info.id)).script_adaptation.state.opinion,'保留原话')
+ await assert.rejects(store.saveOpinion(p.basic_info.id,'script_adaptation','覆盖',{previous:''}),{code:'EDIT_CONFLICT'})
 })
 
 test('文件引用不能越界、穿透符号链接或伪造尚不存在的产物',async t=>{

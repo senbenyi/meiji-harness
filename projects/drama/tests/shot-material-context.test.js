@@ -8,13 +8,13 @@ import {outputContract,parseCandidate} from '../src/node_box/shared/agent/contra
 test('分镜单元冻结完整资料和图片引用，下一单元看到新资产，历史输入不变',async()=>{
  const files=new Map([['artifacts/body.txt','本段完整定稿正文。'],['artifacts/continuity.txt','本段结尾持物与人物位置。']]),reads=[]
  const projects={documents:{readArtifact:async(id,ref)=>{reads.push(ref);return Buffer.from(files.get(ref))},writeArtifact:async(id,body)=>{const ref=`artifacts/unit_${files.size}.json`;files.set(ref,body);return ref}}}
- const ctx={signal:new AbortController().signal},project={basic_info:{id:'p_one'},shot_design:{shots:[]},story_segments:{segments:[{id:'seg_1',title:'本段',body_ref:'artifacts/body.txt',continuity_ref:'artifacts/continuity.txt'}]},adaptation_plan:{data:{story_direction:{main_plot:'完整改编指导'}}},asset_library:{characters:[{id:'char_1',name:'人物',description:'稳定特征',image_ids:['img_existing'],selected_image_id:'img_existing',voice_profile:{description:'低沉'}}],character_looks:[],scenes:[],clothing:[],props:[]}}
+ const ctx={signal:new AbortController().signal},project={basic_info:{id:'p_one'},shot_design:{shots:[]},script_adaptation:{state:{product_revision:1},data:{title:'完整剧本',chapters:[{id:'chapter_one',title:'开场',body:'artifacts/body.txt'}]}},asset_library:{characters:[{id:'char_1',name:'人物',description:'稳定特征',image_ids:['img_existing'],selected_image_id:'img_existing',voice_profile:{description:'低沉'}}],character_looks:[],scenes:[],clothing:[],props:[]}}
  const unit={id:'unit_1',kind:'shots',segment_id:'seg_1',read_refs:['artifacts/body.txt'],material:{asset_index_ref:'snapshot:/asset_library'}}
  const before=structuredClone({project,unit}),first=await prepareUnit.call({projects},ctx,project,unit)
- assert.deepEqual({project,unit},before);assert.deepEqual(reads,['artifacts/body.txt','artifacts/continuity.txt'])
+ assert.deepEqual({project,unit},before);assert.deepEqual(reads,['artifacts/body.txt'])
  assert.equal(first.unit.context_mode,'complete');assert.deepEqual(first.unit.read_refs,[])
- assert.equal(first.unit.material.segment.body,'本段完整定稿正文。');assert.equal(first.unit.material.segment.continuity,'本段结尾持物与人物位置。')
- assert.deepEqual(first.unit.material.asset_library.characters,[{name:'人物',description:'稳定特征',voice_description:'低沉'}]);assert.deepEqual(first.unit.material.adaptation_plan,project.adaptation_plan.data)
+ assert.equal(first.unit.material.script.chapters[0].body,'本段完整定稿正文。');assert.equal(first.unit.material.script.continuity,undefined)
+ assert.deepEqual(first.unit.material.asset_library.characters,[{name:'人物',description:'稳定特征',voice_description:'低沉'}]);assert.equal(first.unit.material.script.title,project.script_adaptation.data.title)
  assert.equal(first.unit.material.asset_index_ref,undefined)
  assert.equal(first.unit.material.shot_index,undefined)
  assert.deepEqual(first.unit.material.current_shots,[])
@@ -22,30 +22,23 @@ test('分镜单元冻结完整资料和图片引用，下一单元看到新资�
  const second=await prepareUnit.call({projects},ctx,project,{...unit,id:'unit_2'})
  assert.equal(second.unit.material.asset_library.props[0].name,'新道具');assert.deepEqual(first.unit.material.asset_library.props,[])
  assert.deepEqual(JSON.parse(files.get(first.unitRef)),first.unit)
- await assert.rejects(prepareUnit.call({projects},ctx,project,{...unit,segment_id:'missing'}),/指定故事段不存在/)
+ project.script_adaptation.data.chapters=[];await assert.rejects(prepareUnit.call({projects},ctx,project,unit),/完整剧本不存在/)
 })
 
-test('分段候选使用本段顺序，重做替换旧镜头并保留其他段和共享素材需求',()=>{
- const shot=(id,segment,sequence)=>({id,story_segment_id:segment,sequence,revision:1,beats:[]})
- const project={asset_library:{},story_segments:{segments:[{id:'seg_2',sequence:2,revision:1},{id:'seg_1',sequence:1,revision:1}]},shot_design:{shots:[shot('old_1','seg_1',1),shot('old_2','seg_1',2),shot('keep','seg_2',3)]},asset_requirements:{items:[{id:'req_shared',shot_ids:['old_2','keep']},{id:'req_removed',shot_ids:['old_2']}]}}
- const output={assets:{},shots:[shot('new_2','seg_1',2),shot('old_1','seg_1',1)],requirements:[]}
- const before=structuredClone(output)
- applyCandidate(project,{segment_id:'seg_1'},output)
- assert.deepEqual(project.shot_design.shots.map(s=>[s.id,s.sequence]),[['old_1',1],['new_2',2],['keep',3]])
- assert.equal(project.shot_design.shots[0].revision,2)
- assert.deepEqual(project.asset_requirements.items,[{id:'req_shared',shot_ids:['keep']}])
- assert.deepEqual(output,before)
- applyCandidate(project,{segment_id:'seg_2'},{assets:{},shots:[shot('keep','seg_2',1),shot('end','seg_2',2)],requirements:[]})
- assert.deepEqual(project.shot_design.shots.map(s=>s.sequence),[1,2,3,4])
- assert.throws(()=>applyCandidate(structuredClone(project),{segment_id:'seg_1'},{assets:{},shots:[shot('keep','seg_1',1)],requirements:[]}),/其他故事段/)
- assert.throws(()=>applyCandidate(structuredClone(project),{segment_id:'seg_1'},{assets:{},shots:[shot('a','seg_1',1),shot('b','seg_1',1)],requirements:[]}),/本段.*唯一/)
+test('全篇候选按顺序替换旧镜头并移除失去引用的素材需求',()=>{
+ const shot=(id,sequence)=>({id,sequence,revision:1,beats:[]})
+ const project={asset_library:{},script_adaptation:{state:{product_revision:1}},shot_design:{shots:[shot('old_1',1),shot('old_2',2)]},asset_requirements:{items:[{id:'shared',shot_ids:['old_1','old_2']},{id:'removed',shot_ids:['old_2']}]}}
+ const output={assets:{},shots:[shot('new_2',2),shot('old_1',1)],requirements:[]},before=structuredClone(output)
+ applyCandidate(project,{},output);assert.deepEqual(project.shot_design.shots.map(s=>[s.id,s.sequence]),[['old_1',1],['new_2',2]])
+ assert.equal(project.shot_design.shots[0].revision,2);assert.deepEqual(project.asset_requirements.items,[{id:'shared',shot_ids:['old_1']}]);assert.deepEqual(output,before)
+ assert.throws(()=>applyCandidate(structuredClone(project),{},{assets:{},shots:[shot('a',1),shot('b',1)],requirements:[]}),/全篇.*唯一/)
 })
 
 async function completeTurn({action='review',material={segment:{body:'本段正文'},asset_library:{}},candidate={shots:[{action:'真实候选动作'}]},output={status:'passed',issues:[],suggestions:[]},readRefs=[],sourceSpans=[]}={}){
  const files=new Map([['artifacts/candidate.json',JSON.stringify(candidate)]]),ctx={signal:new AbortController().signal,task:{metadata:{project_id:'p_one',snapshot_ref:'artifacts/snapshot.json'}},step:{id:'step',metadata:{}},previousResults:[],recordPrompt:()=>{},recordHttp:()=>{}}
  const projects={documents:{readArtifact:async(id,ref)=>Buffer.from(files.get(ref)),writeArtifact:async(id,body)=>{const ref=`artifacts/trace_${files.size}.json`;files.set(ref,body);return ref}},records:{http:{record:async()=>{}}}}
  const unit={id:'unit',kind:'shots',context_mode:'complete',read_refs:readRefs,source_spans:sourceSpans,material}
- const snapshot={basic_info:{output_language:'zh-CN'},node_states:{shot_design:{opinion:'',rules:{generate:'',review:'',revise:''}}},source:{revisions:[]},source_analysis:{chapters:[],source_revision_id:null}}
+ const snapshot={basic_info:{output_language:'zh-CN'},node_states:{shot_design:{opinion:'',rules:{spec:'本短剧规则：保留营帐。'}}},source:{revisions:[]},source_analysis:{chapters:[],source_revision_id:null}}
  let request
  const result=await modelTurn({ctx,projects,unit,unitRef:'artifacts/unit.json',snapshot,stage:'shot_design',action,candidateRef:action==='generate'?undefined:'artifacts/candidate.json',models:{read:async()=>({text:{model:'mock'}})},validate:async()=>{},client:{turn:async input=>{request=input;return reply(output?[call(action==='review'?'submit_review':'submit_candidate',{output})]:[])}}})
  return {request,result,catalog:JSON.parse(request.messages[1].content),trace:JSON.parse(files.get(result.trace.file_ref))}
@@ -97,11 +90,11 @@ test('对白字符串与代码字符串拒绝后可修正，合法数组和无�
    submit.function.arguments=JSON.stringify(args)
   }else{
    const beat=structuredClone(args.output.shots[0].beats[0]);beat.dialogues=[]
-   args.output.shots[0].beats.push(beat);submit.function.arguments=JSON.stringify(args)
+   for(const shot of args.output.shots)shot.beats.push(structuredClone(beat));submit.function.arguments=JSON.stringify(args)
   }
   return message
  }})
- await f.run('source_analysis');await f.run('adaptation_plan');await f.run('story_segments');await f.run('shot_design')
+ await f.run('source_analysis');await f.run('script_adaptation');await f.run('shot_design')
  assert.equal(invalid,2);assert.ok(feedback.some(s=>/dialogues.*必须为数组/.test(s)))
  const shots=(await f.project()).shot_design.shots
  assert.ok(shots.length)
@@ -135,19 +128,18 @@ test('真实分镜执行每段首轮一次提供全部资料，后段复用前�
    tool.function.arguments=JSON.stringify(args)
   }
   return message
- }});await f.run('source_analysis');await f.run('adaptation_plan');await f.run('story_segments')
+ }});await f.run('source_analysis');await f.run('script_adaptation');await f.run('script_adaptation')
  await f.run('shot_design');await f.run('shot_design',{revise:true})
  const calls=f.calls.filter(c=>c.stage==='shot_design'),generated=calls.filter(c=>c.action==='generate')
- assert.equal(generated.length,2)
+ assert.equal(generated.length,1)
  assert.deepEqual(JSON.parse(generated[0].messages[1].content).unit.material.asset_library.character_looks,[])
- assert.equal(JSON.parse(generated[1].messages[1].content).unit.material.asset_library.character_looks[0].name,'张飞战袍定妆')
- assert.equal(JSON.parse(generated[1].messages[1].content).unit.material.shot_index,undefined)
+ assert.equal(JSON.parse(generated[0].messages[1].content).unit.material.shot_index,undefined)
  assert.deepEqual((await f.project()).shot_design.shots.map(s=>s.sequence),[1,2])
  for(const c of calls){
   const catalog=JSON.parse(c.messages[1].content)
   assert.equal(c.messages.length,2);assert.equal(catalog.unit_material_included,true)
-  assert.equal(catalog.unit.material.segment.body,'张飞走进营帐，直视对方，说：“来战！”')
-  assert.ok(catalog.unit.material.segment.continuity);assert.ok(catalog.unit.material.adaptation_plan.story_direction)
+  assert.equal(catalog.unit.material.script.chapters[0].body,'第一场 营帐 内 日\n张飞走进营帐，直视对方，说：“来战！”\n对方握紧兵器，张飞停步。\n（完）')
+  assert.equal(catalog.unit.material.script.title,'营帐对峙');assert.equal(catalog.unit.material.script_adaptation,undefined)
   if(c.action!=='generate'){assert.equal(catalog.candidate_included,true);assert.ok(catalog.candidate.shots.length)}
  }
 })

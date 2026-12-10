@@ -7,7 +7,7 @@ source "$REPO/scripts/project-path.sh"
 PROJECT="$(select_project "$REPO" "${1:-${AGENT_PROJECT:-}}")"
 PLUGIN="$REPO/projects/$PROJECT"
 ROOT="$(cd "$REPO/.." && pwd)"
-HARNESS="${HARNESS_DIR:-$ROOT/deepseek-harness}"
+HARNESS="${HARNESS_DIR:-$ROOT/../deepseek-harness}"
 HARNESS_URL="https://github.com/deepseek-ai/deepseek-harness.git"
 
 if ! command -v node >/dev/null 2>&1; then

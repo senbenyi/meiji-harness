@@ -20,16 +20,18 @@ const covered=(ranges,start,end)=>{let cursor=start;for(const r of [...ranges].s
 
 /** 每个工具在同一注册项声明模型接口与执行函数；只读取任务冻结资料。 */
 export function createAgentTools({ctx,projects,unit,unitRef,snapshot,snapshotRef,stage,action,candidateRef,requireSourceCoverage,validate,context}){
-  const {projectId,traces,candidateText,longMemory,unitMaterialIncluded}=context
+  const {projectId,project,traces,candidateText,longMemory,unitMaterialIncluded}=context
+  const isSnapshot=ref=>ref===(snapshotRef||ctx.task.metadata.snapshot_ref)
+  const snapshotText=JSON.stringify(project)
   const state={memory:context.memory,unitRead:unitMaterialIncluded||traces.some(t=>t.unit_read),candidateRead:context.candidateIncluded||traces.at(-1)?.candidate_read||false,
-    memoryReadIds:new Set(traces.flatMap(t=>t.memory_read_ids||[])),candidateRanges:context.candidateIncluded?[{start:0,end:candidateText.length}]:traces.at(-1)?.candidate_ranges||[],sourceRanges:traces.at(-1)?.source_ranges||[],fileRanges:traces.at(-1)?.file_ranges||[],unitPaths:traces.at(-1)?.unit_paths||[]}
+    memoryReadIds:new Set(traces.flatMap(t=>t.memory_read_ids||[])),candidateRanges:context.candidateIncluded?[{start:0,end:candidateText.length}]:traces.at(-1)?.candidate_ranges||[],sourceRanges:context.sourceIncluded?context.originalScript.map(row=>({source_revision_id:row.source_revision_id,start:0,end:row.body.length})):traces.at(-1)?.source_ranges||[],fileRanges:context.sourceIncluded?context.relatedFiles.map(row=>({ref:row.ref,start:0,end:row.body.length})):traces.at(-1)?.file_ranges||[],unitPaths:traces.at(-1)?.unit_paths||[]}
   const leafPaths=(value,path='')=>value&&typeof value==='object'&&Object.keys(value).length?Object.entries(value).flatMap(([key,item])=>leafPaths(item,`${path}/${key.replaceAll('~','~0').replaceAll('/','~1')}`)):[path]
   const unitLeaves=leafPaths(unit.material||{})
   const recordUnitRead=(path='')=>{
     state.unitPaths.push(...unitLeaves.filter(leaf=>leaf===path||leaf.startsWith(path+'/')))
     state.unitRead=unitLeaves.every(leaf=>state.unitPaths.includes(leaf))
   }
-  const sourceSpans=stage==='adaptation_plan'?[]:chapterRanges(snapshot.source_analysis.chapters,snapshot.source_analysis.source_revision_id)
+  const sourceSpans=['script_adaptation'].includes(stage)?[]:chapterRanges(snapshot.source_analysis.chapters,snapshot.source_analysis.source_revision_id)
   const recordSnapshotRead=(path='')=>{
     for(const [i,span]of sourceSpans.entries()){
       const bodyPath=`/source_analysis/chapters/${i}/body`
@@ -47,9 +49,9 @@ export function createAgentTools({ctx,projects,unit,unitRef,snapshot,snapshotRef
     state.fileRanges.push({ref,start,end});recordSourceFile(ref,start,end)
     if(ref===candidateRef)recordCandidateRead(start,end)
   }
-  const readableRefs=new Set([snapshotRef||ctx.task.metadata.snapshot_ref,unitRef,candidateRef,...(unit.read_refs||[]),...ctx.previousResults.flatMap(row=>[row.result?.trace?.file_ref,row.result?.candidate_ref,row.result?.accepted_ref])].filter(Boolean))
-  const refs=value=>{if(value&&typeof value==='object')for(const [key,item]of Object.entries(value)){if(key.endsWith('_ref')&&typeof item==='string')readableRefs.add(item);else if(item&&typeof item==='object')refs(item)}}
-  refs(snapshot)
+  const readableRefs=new Set([snapshotRef||ctx.task.metadata.snapshot_ref,unitRef,candidateRef,...(unit.read_refs||[]),...(action==='review'?[]:ctx.previousResults).flatMap(row=>[row.result?.trace?.file_ref,row.result?.candidate_ref,row.result?.accepted_ref])].filter(Boolean))
+  const refs=value=>{if(value&&typeof value==='object')for(const [key,item]of Object.entries(value)){if((key.endsWith('_ref')||key==='body'&&/^artifacts\//.test(item))&&typeof item==='string')readableRefs.add(item);else if(item&&typeof item==='object')refs(item)}}
+  refs(project)
   for(const trace of traces)for(const message of trace.messages)if(message.role==='tool')try{const result=JSON.parse(message.content);refs(result);if(result.body)refs(JSON.parse(result.body))}catch{}
   const submit=action==='review'?'submit_review':'submit_candidate'
   let accepted=null
@@ -62,10 +64,10 @@ export function createAgentTools({ctx,projects,unit,unitRef,snapshot,snapshotRef
     }),
     ...(!unitMaterialIncluded?{read_unit:define('按Pointer读取未附带的长单元资料',{pointer:str},args=>{const result=bounded(pointer(unit.material||{},args.pointer));recordUnitRead(args.pointer);return result},[])}:{}),
     read_context:define('按Pointer读取任务短剧快照',{pointer:str},args=>{
-      const result=bounded(pointer(snapshot,args.pointer));recordSnapshotRead(args.pointer);return result
+      const result=bounded(pointer(project,args.pointer));recordSnapshotRead(args.pointer);return result
     },[]),
     search_context:define('检索快照中的文本并返回有限片段与Pointer',{pointer:str,query:str},args=>{
-      const target=pointer(snapshot,args.pointer),query=args.query
+      const target=pointer(project,args.pointer),query=args.query
       if(typeof query!=='string'||!query.trim()||query.length>200)throw new TypeError('检索词需1～200字符')
       const rows=Object.entries(target||{}).filter(([,value])=>JSON.stringify(value).includes(query))
       return {total:rows.length,items:rows.slice(0,12).map(([key,value])=>({pointer:`${args.pointer||''}/${key.replaceAll('~','~0').replaceAll('/','~1')}`,excerpt:JSON.stringify(value).slice(0,900)}))}
@@ -82,7 +84,7 @@ export function createAgentTools({ctx,projects,unit,unitRef,snapshot,snapshotRef
     },['query']),
     read_file_json:define('按JSON Pointer读取任务JSON文件',{ref:str,pointer:str},async args=>{
       if(!readableRefs.has(args.ref))throw new TypeError('文件不属于本任务')
-      const text=(await projects.documents.readArtifact(projectId,args.ref)).toString(),value=JSON.parse(text),result=bounded(pointer(value,args.pointer))
+      const text=isSnapshot(args.ref)?snapshotText:(await projects.documents.readArtifact(projectId,args.ref)).toString(),value=JSON.parse(text),result=bounded(pointer(value,args.pointer))
       refs(result)
       if(args.ref===(snapshotRef||ctx.task.metadata.snapshot_ref))recordSnapshotRead(args.pointer)
       if(args.ref===unitRef){if(!args.pointer||args.pointer==='/material')recordUnitRead();else if(args.pointer.startsWith('/material/'))recordUnitRead(args.pointer.slice(9))}
@@ -97,21 +99,21 @@ export function createAgentTools({ctx,projects,unit,unitRef,snapshot,snapshotRef
       const span=(unit.source_spans||[]).find(s=>args.start>=s.start&&args.end<=s.end)
       if(!span)throw new TypeError('范围不属于本单元来源')
       const source=snapshot.source.revisions.find(s=>s.id===span.source_revision_id)
-      const chapters=stage!=='adaptation_plan'&&snapshot.source_analysis.source_revision_id===source.id?snapshot.source_analysis.chapters:[]
+      const chapters=!['script_adaptation'].includes(stage)&&snapshot.source_analysis.source_revision_id===source.id?snapshot.source_analysis.chapters:[]
       const body=chapters.length?readChapterText(chapters,args.start,args.end):(await projects.documents.readArtifact(projectId,source.file_ref,{start:args.start,end:args.end})).toString()
       state.sourceRanges.push({source_revision_id:source.id,start:args.start,end:args.start+body.length});return {body}
     }),
     read_file:define('读取任务文本文件片段，每次最多16000字符',{ref:str,start:integer,end:integer},async args=>{
       if(!/\.(txt|json|srt)$/.test(args.ref||''))throw new TypeError('文本读取工具不能读取媒体文件')
       if(!readableRefs.has(args.ref))throw new TypeError('文件不属于本任务资料/记录')
-      const start=args.start??0,body=(await projects.documents.readArtifact(projectId,args.ref,{start,end:args.end??16000})).toString(),end=start+body.length
+      const start=args.start??0,body=isSnapshot(args.ref)?snapshotText.slice(start,args.end??16000):(await projects.documents.readArtifact(projectId,args.ref,{start,end:args.end??16000})).toString(),end=start+body.length
       recordFileRead(args.ref,start,end)
       if(args.ref===unitRef&&covered(state.fileRanges.filter(r=>r.ref===unitRef),0,(await projects.documents.readArtifact(projectId,unitRef)).toString().length))recordUnitRead()
       let value
       try{value=JSON.parse(body)}catch{}
       if(value){
         refs(value)
-        if(start===0&&args.ref===(snapshotRef||ctx.task.metadata.snapshot_ref)&&(await projects.documents.readArtifact(projectId,args.ref)).toString()===body)recordSnapshotRead()
+        if(start===0&&isSnapshot(args.ref)&&snapshotText===body)recordSnapshotRead()
       }
       return {body}
     }),
@@ -126,13 +128,19 @@ export function createAgentTools({ctx,projects,unit,unitRef,snapshot,snapshotRef
       if(!state.unitRead||action!=='generate'&&!state.candidateRead)throw new TypeError('提交前须读取完整单元资料以及最新候选')
       if(requireSourceCoverage&&(unit.source_spans||[]).some(span=>!covered(state.sourceRanges.filter(r=>r.source_revision_id===span.source_revision_id),span.start,span.end)))throw new TypeError('提交前必须读完当前分段正文')
       for(const ref of unit.read_refs||[]){const length=(await projects.documents.readArtifact(projectId,ref)).toString().length;if(!covered(state.fileRanges.filter(r=>r.ref===ref),0,length))throw new TypeError('提交前必须读完本单元正文：'+ref)}
-      let value=action==='review'?validateReview(args.output):parseCandidate(stage,unit,args.output,action)
+      let value=action==='review'?validateReview(args.output):parseCandidate(stage,unit,args.output,action,context.contract)
       if(action==='review'){
         const candidate=JSON.parse(candidateText),haystack=JSON.stringify(candidate)
-        for(const issue of value.issues)if(!haystack.includes(JSON.stringify(issue.evidence).slice(1,-1))&&!JSON.stringify(unit.material).includes(JSON.stringify(issue.evidence).slice(1,-1))&&!longMemory.entries.filter(e=>state.memoryReadIds.has(e.id)).some(e=>e.content.includes(issue.evidence)))throw new TypeError('审核证据不是当前候选/单元中的实际原文。evidence须复制一处连续原文，不加标签、外围引号、省略号或拼接引文，解释写入reason。此次提交无效，不代表候选通过；重新核对后，问题仍成立则修正证据重提，撤回问题则在suggestions说明位置和依据，不能仅为绕过校验改为passed。')
+        const provided=context.scriptInput?JSON.stringify({original_material:context.scriptInput.original_material,user_requirements:context.scriptInput.user_requirements,related_chapters:context.scriptInput.related_chapters}):JSON.stringify(unit.material)
+        for(const issue of value.issues)if(!haystack.includes(JSON.stringify(issue.evidence).slice(1,-1))&&!provided.includes(JSON.stringify(issue.evidence).slice(1,-1))&&!longMemory.entries.filter(e=>state.memoryReadIds.has(e.id)).some(e=>e.content.includes(issue.evidence)))throw new TypeError('审核证据不是当前候选/单元中的实际原文。evidence须复制一处连续原文，不加标签、外围引号、省略号或拼接引文，解释写入reason。此次提交无效，不代表候选通过；重新核对后，问题仍成立则修正证据重提，撤回问题则在suggestions说明位置和依据，不能仅为绕过校验改为passed。')
       }else value=(await validate(value))??value
       accepted=value;return {accepted:true}
     })
+  }
+  if(stage==='script_adaptation'){
+    delete registry.search_memory
+    delete registry.read_memory
+    if(context.sourceIncluded&&(action==='generate'||context.candidateIncluded))for(const name of ['remember','read_unit','read_context','search_context','search_source','read_source','read_file_json','read_file','read_candidate'])delete registry[name]
   }
   if(unit.context_mode==='complete'&&unitMaterialIncluded&&!unit.read_refs?.length&&!unit.source_spans?.length&&(action==='generate'||context.candidateIncluded)){
     for(const name of ['read_unit','read_context','search_context','search_source','read_source','read_file_json','read_file','read_candidate'])delete registry[name]

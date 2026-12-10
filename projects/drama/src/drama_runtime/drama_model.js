@@ -1,4 +1,5 @@
 import { validateDocumentSchema } from './document_validation.js';
+import {nodeRulesSchema} from './rule_book.js';
 
 // 新项目模型；独立于 V4 运行契约，运行时不读取 docs/data。
 const text = (minLength = 0) => ({ type: 'string', minLength });
@@ -18,7 +19,7 @@ const voiceReference = object({ character_id: id, voice_revision: integer(), aud
 const stateSchema = (kind) => object({
   status: enumeration('empty', 'partial', 'draft', 'confirmed', 'rejected'),
   product_revision: integer(), opinion: text(), reason: text(),
-  ...(kind !== 'program' ? { rules: object({ generate: text(), review: text(), revise: text() }) } : {}),
+  ...(kind !== 'program' ? { rules: nodeRulesSchema } : {}),
   ...(kind === 'text' ? { checkpoint: nullable(object({
     task_id: id, unit_id: id, unit_ref: fileRef, candidate_ref: fileRef,
     state: enumeration('saved', 'reviewed'), product_revision: integer(),
@@ -26,20 +27,13 @@ const stateSchema = (kind) => object({
 });
 const node = (nodeId, kind, data) => {
   const state = stateSchema(kind);
-  if (nodeId === 'adaptation_plan') {
-    delete state.properties.product_revision;
-    state.required = Object.keys(state.properties);
-    const checkpoint = state.properties.checkpoint.oneOf[0];
-    delete checkpoint.properties.product_revision;
-    checkpoint.required = Object.keys(checkpoint.properties);
-  }
+  if(nodeId==='script_adaptation'){state.properties.chapter_reviews=array(object({id,title:text(1),body:fileRef}));state.required.push('chapter_reviews')}
   return object({
   id: { type: 'string', const: nodeId },
   type: { type: 'string', const: kind === 'program' ? 'program' : 'ai' },
   data, state,
   });
 };
-const planItem = object({ original_content: text(1), adaptation_plan: text(1) });
 const dialogue = object({
   id, kind: enumeration('dialogue', 'voice_over', 'narration', 'inner_monologue'),
   speaker_id: optionalId, text: text(1), delivery: text(), speaker_name: text(1),
@@ -77,17 +71,12 @@ const delivery = object({
 export const dramaModelSchema = object({
   id, title: text(1), aspect_ratio: aspectRatio, origin_script: text(),
   data: object({
-    adaptation_plan: node('adaptation_plan', 'text', object({
-      audience: text(), style: text(),
-      story_direction: object({ main_plot: text(), must_preserve: array(text(1)), constraints: array(text(1)) }),
-      character_plans: array(planItem), group_plans: array(planItem), scene_plans: array(planItem),
-    })),
-    story_segments: node('story_segments', 'text', array(object({ id, title: text(1), body: fileRef }))),
-    asset_preparation: node('asset_preparation', 'media', object({ characters: array(asset()), props: array(asset()), scenes: array(asset()), clothes: array(asset()) })),
+    script_adaptation: node('script_adaptation', 'text', object({ title: {...text(), 'x-model':{minLength:1}}, chapters: {...array(object({id:{...id,readOnly:true},title:text(1),body:{...fileRef,'x-content-schema':text(1)}})), 'x-model':{minItems:1}} })),
     shot_design: node('shot_design', 'text', array(object({
-      id, sequence: integer(1), story_segment_id: id, visual_description: text(),
+      id, sequence: integer(1), script_revision: integer(1), visual_description: text(),
       characters: array(asset(true)), clothes: array(asset(true)), props: array(asset(true)), scene: asset(true), beats: array(beat),
     }))),
+    asset_preparation: node('asset_preparation', 'media', object({ characters: array(asset()), props: array(asset()), scenes: array(asset()), clothes: array(asset()) })),
     clip_arrangement: node('clip_arrangement', 'program', object({ clip_arrangement: object({ clips: array(clip) }) })),
     video_prompt: node('video_prompt', 'text', object({ video_prompt: object({ items: array(prompt) }) })),
     video_render: node('video_render', 'media', object({ videos: array(video) })),
@@ -102,10 +91,10 @@ export function createDramaModel({ id: projectId, title, aspect_ratio = '9:16', 
   const dimensions = { '21:9': [2520, 1080], '16:9': [1920, 1080], '4:3': [1440, 1080], '1:1': [1080, 1080], '3:4': [1080, 1440], '9:16': [1080, 1920] };
   const [width, height] = dimensions[aspect_ratio] || dimensions['9:16'];
   const products = {
-    adaptation_plan: { audience: '', style: '', story_direction: { main_plot: '', must_preserve: [], constraints: [] }, character_plans: [], group_plans: [], scene_plans: [] },
-    story_segments: [],
+    script_adaptation: { title: '', chapters: [] },
+    shot_design: [],
     asset_preparation: { characters: [], props: [], scenes: [], clothes: [] },
-    shot_design: [], clip_arrangement: { clip_arrangement: { clips: [] } },
+    clip_arrangement: { clip_arrangement: { clips: [] } },
     video_prompt: { video_prompt: { items: [] } }, video_render: { videos: [] },
     video_editing: { editing: { preview_ref: null, timelines: [] } },
     video_delivery: { episodes: [], delivery: { settings: { width, height, fps: 24, subtitle_mode: 'sidecar', normalize_audio: true }, exports: [] } },
@@ -115,8 +104,9 @@ export function createDramaModel({ id: projectId, title, aspect_ratio = '9:16', 
     return [key, {
       id: schema.properties.id.const, type: schema.properties.type.const, data: products[key],
       state: { status: 'empty', ...(properties.product_revision ? { product_revision: 0 } : {}), opinion: '', reason: '',
-        ...(properties.rules ? { rules: { generate: '', review: '', revise: '' } } : {}),
+        ...(properties.rules ? { rules: { spec: '' } } : {}),
         ...(properties.checkpoint ? { checkpoint: null } : {}),
+        ...(properties.chapter_reviews ? { chapter_reviews: [] } : {}),
       },
     }];
   }));
@@ -142,7 +132,7 @@ export function assertDramaModel(model) {
     if (!map.has(value)) fail(path, `引用不存在：${value}`);
     return map.get(value);
   };
-  const segments = unique(product('story_segments'), 'data.story_segments');
+  unique(product('script_adaptation').chapters, 'data.script_adaptation.chapters');
   const assets = product('asset_preparation');
   unique(Object.values(assets).flat(), 'data.asset_preparation');
   const core = Object.fromEntries(Object.entries(assets).map(([kind, rows]) => [kind, unique(rows, `data.asset_preparation.${kind}`)]));
@@ -151,7 +141,7 @@ export function assertDramaModel(model) {
   const beats = new Map(), dialogues = new Map();
   for (const shot of shots.values()) {
     const path = `data.shot_design.${shot.id}`;
-    requireRef(segments, shot.story_segment_id, `${path}.story_segment_id`);
+    if (!product('script_adaptation').chapters.length) fail(path, '镜头缺少完整剧本');
     for (const [kind, rows] of Object.entries({ characters: shot.characters, clothes: shot.clothes, props: shot.props, scenes: [shot.scene] })) {
       unique(rows.filter(row => row.id !== null), `${path}.${kind}`);
       unique(rows, `${path}.${kind}.name`, 'name');

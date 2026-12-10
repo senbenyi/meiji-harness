@@ -83,7 +83,7 @@ function uiFixture(t, { fetcher, phase = 'hero' } = {}) {
 const tick = () => new Promise(resolve => setTimeout(resolve, 0))
 
 test('模型步骤的eager摘要不冒充完整详情，首次展开才读取真实请求返回',async t=>{
- const row={id:'ai',group_id:'ai_group',phase:'step',seq:2,step_name:'生成内容',status:'done',label:'已完成',node_type:'adaptation_plan',execution_detail_version:1,operation_status:'completed',model_call:{model:'model',request_ref:'artifacts/messages.json',response_ref:'artifacts/trace.json'}}
+ const row={id:'ai',group_id:'ai_group',phase:'step',seq:2,step_name:'生成内容',status:'done',label:'已完成',node_type:'script_adaptation',execution_detail_version:1,operation_status:'completed',model_call:{model:'model',request_ref:'artifacts/messages.json',response_ref:'artifacts/trace.json'}}
  let calls=0;const f=uiFixture(t,{fetcher:async url=>{calls++;const id=new URL(url,'http://test').searchParams.get('id');return {ok:true,json:async()=>id?{messages:[{...row,model_exchange:{request:{model:'model',messages:[{role:'user',content:'真实当次请求'}]},response:{messages:[{role:'assistant',content:'真实返回'}]},tools:[],program_messages:[]}}]}:{messages:[row],details:[row],cursor:1}}}})
  await f.ui.refresh();assert.equal(calls,1);const step=f.operation().querySelector('.step');step.open=true;await step.ontoggle();assert.equal(calls,2);assert.match(step.textContent,/真实当次请求|真实返回/)
  await f.ui.refresh();assert.equal(calls,3);const current=f.operation().querySelector('.step');current.open=true;await current.ontoggle();assert.equal(calls,3)

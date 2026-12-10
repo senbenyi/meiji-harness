@@ -6,16 +6,13 @@ import {confirm as asset_preparationConfirm} from './asset_preparation/runtime/c
 import {confirm as editingConfirm} from './editing/runtime/confirm.js'
 import {confirm as clip_arrangementConfirm} from './clip_arrangement/runtime/confirm.js'
 import {confirm as shot_designConfirm} from './shot_design/runtime/confirm.js'
-import {confirm as story_segmentsConfirm} from './story_segments/runtime/confirm.js'
-import {confirm as adaptation_planConfirm} from './adaptation_plan/runtime/confirm.js'
+import {confirm as script_adaptationConfirm} from './script_adaptation/runtime/confirm.js'
 import {confirm as source_analysisConfirm} from './source_analysis/runtime/confirm.js'
 import {manual as editingManual} from './editing/runtime/manual.js'
 import {manual as video_renderManual} from './video_render/runtime/manual.js'
 import {manual as asset_preparationManual} from './asset_preparation/runtime/manual.js'
 import {projectStages} from '../shared/production/production_stages.js'
-import * as adaptation_planPipeline from './adaptation_plan/runtime/pipeline.js'
-import * as story_segmentsPipeline from './story_segments/runtime/pipeline.js'
-import * as story_segmentsExecution from './story_segments/runtime/execution.js'
+import * as script_adaptationPipeline from './script_adaptation/runtime/pipeline.js'
 import * as shot_designPipeline from './shot_design/runtime/pipeline.js'
 import * as video_promptPipeline from './video_prompt/runtime/pipeline.js'
 import {executeUnit as source_analysisExecute} from './source_analysis/runtime/execute.js'
@@ -25,8 +22,7 @@ import {executeUnit as editingExecute} from './editing/runtime/execute.js'
 import {executeUnit as deliveryExecute} from './delivery/runtime/execute.js'
 export const nodeBoxes=Object.freeze({
  project:{id:'project',type:'program'},
- adaptation_plan:{id:'adaptation_plan',confirm:adaptation_planConfirm,type:'text',pipeline:adaptation_planPipeline},
- story_segments:{id:'story_segments',confirm:story_segmentsConfirm,type:'text',pipeline:{...story_segmentsPipeline,...story_segmentsExecution}},
+ script_adaptation:{id:'script_adaptation',confirm:script_adaptationConfirm,type:'text',pipeline:script_adaptationPipeline},
  shot_design:{id:'shot_design',confirm:shot_designConfirm,type:'text',pipeline:shot_designPipeline},
  video_prompt:{id:'video_prompt',confirm:video_promptConfirm,type:'text',pipeline:video_promptPipeline},
  source_analysis:{id:'source_analysis',confirm:source_analysisConfirm,type:'program',execute:source_analysisExecute},

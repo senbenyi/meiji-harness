@@ -13,7 +13,7 @@ export class TextProductionExecutor extends UnitProductionExecutor {
   nextStep(unit,resume){return resume?.issues?.length?'revise':resume?.candidate_ref?'review':unit.initial_action||'generate'}
   async createUnits(ctx,project,input){
     const units=await prepareText(this.projects,ctx.task.node_type,project,input,{signal:ctx.signal})
-    if(input.revise)for(const unit of units){ctx.signal.throwIfAborted();unit.initial_candidate_ref=await this.projects.documents.writeArtifact(project.basic_info.id,JSON.stringify(await currentCandidate(this.projects,project.basic_info.id,ctx.task.node_type,unit)),{extension:'json'});unit.initial_action='revise'}
+    if(input.revise||input.review)for(const unit of units){ctx.signal.throwIfAborted();unit.initial_candidate_ref??=await this.projects.documents.writeArtifact(project.basic_info.id,JSON.stringify(await currentCandidate(this.projects,project.basic_info.id,ctx.task.node_type,unit)),{extension:'json'});unit.initial_action=input.review?'review':'revise'}
     return units
   }
   async executeUnit(ctx){
@@ -31,7 +31,7 @@ export class TextProductionExecutor extends UnitProductionExecutor {
     if(hooks.prepareCandidate){const prepared=await hooks.prepareCandidate.call(this,ctx,unit,unitRef);({unit,unitRef}=prepared);auditCandidateRef=prepared.candidateRef}
     const previous=ctx.previousResults.findLast(row=>row.result?.unit_id===unit.id&&row.result?.candidate_ref),candidateRef=auditCandidateRef||ctx.step.metadata.candidate_ref||previous?.result.candidate_ref
     const issues=ctx.previousResults.findLast(row=>row.result?.unit_id===unit.id&&row.result?.review)?.result.review.issues||ctx.step.metadata.previous_issues||[]
-    const modelCandidateRef=candidateRef&&hooks.candidateView?await this.projects.documents.writeArtifact(id,JSON.stringify(hooks.candidateView(snapshot,await readJSON(this.projects,id,candidateRef))),{extension:'json'}):candidateRef
+    const modelCandidateRef=candidateRef&&hooks.candidateView?await this.projects.documents.writeArtifact(id,JSON.stringify(hooks.candidateView(snapshot,await readJSON(this.projects,id,candidateRef),unit)),{extension:'json'}):candidateRef
     const turn=await modelTurn({ctx,projects:this.projects,models:this.service.models,unit,unitRef,snapshot,snapshotRef,stage,action,candidateRef:modelCandidateRef,issues,requireSourceCoverage:hooks.requireSourceCoverage===true,client:this.service.textClient,validate:async output=>{
       const project=await this.projects.documents.read(id)
       const candidate=hooks.compileCandidate?hooks.compileCandidate(unit,project,output,{action,candidate:candidateRef?await readJSON(this.projects,id,candidateRef):null}):action==='revise'&&hooks.mergeRevision?hooks.mergeRevision(unit,await readJSON(this.projects,id,candidateRef),output):output
@@ -45,19 +45,20 @@ export class TextProductionExecutor extends UnitProductionExecutor {
       ctx.signal.throwIfAborted()
       const savedProduct=await commitTextCandidate(this.projects,id,stage,unit,turn.output,{signal:ctx.signal,checkpoint:{task_id:ctx.task.id,unit_id:unit.id,unit_ref:unitRef,candidate_ref,state:'saved'}})
       this.service.notify(ctx.task)
-      return {result:{candidate_ref,saved:true,...(stage!=='adaptation_plan'?{product_revision:projectNodeStates(savedProduct||await this.projects.documents.read(id))[stage].product_revision}:{}),unit_id:unit.id,trace:turn.trace},nextSteps:[stageStep('review',{...metadata,phase:uid('phase'),candidate_ref},ctx.step.round)]}
+      return {result:{candidate_ref,saved:true,product_revision:projectNodeStates(savedProduct||await this.projects.documents.read(id))[stage].product_revision,unit_id:unit.id,trace:turn.trace},nextSteps:[stageStep('review',{...metadata,phase:uid('phase'),candidate_ref},ctx.step.round)]}
     }
     const review=turn.output
     if(review.status==='passed'){
       if(hooks.afterReview)({unit,unitRef}=await hooks.afterReview.call(this,ctx,unit,unitRef))
-      await this.projects.documents.mutate(id,p=>{ctx.signal.throwIfAborted();projectNodeStates(p)[stage].checkpoint={task_id:ctx.task.id,unit_id:unit.id,unit_ref:unitRef,candidate_ref:candidateRef,state:'reviewed',...(stage!=='adaptation_plan'?{product_revision:projectNodeStates(p)[stage].product_revision}:{})};return p})
-      const accepted_ref=candidateRef,result={review,accepted_ref,unit_ref:unitRef,unit_id:unit.id,trace:turn.trace,saved:true}
+      await this.projects.documents.mutate(id,p=>{ctx.signal.throwIfAborted();projectNodeStates(p)[stage].checkpoint={task_id:ctx.task.id,unit_id:unit.id,unit_ref:unitRef,candidate_ref:candidateRef,state:'reviewed',product_revision:projectNodeStates(p)[stage].product_revision};return p})
+      const accepted_ref=candidateRef,result={review,reviewed_candidate_ref:candidateRef,accepted_ref,unit_ref:unitRef,unit_id:unit.id,trace:turn.trace,saved:true}
       const advance=await this.advance(ctx,manifest,manifestRef,{unit_id:unit.id,unit_ref:unitRef,accepted_ref})
       return {result,nextSteps:advance}
     }
-    let repeated=false;const currentText=(await this.projects.documents.readArtifact(id,candidateRef)).toString();for(const row of ctx.previousResults)if(row.result?.unit_id===unit.id&&row.result?.review&&JSON.stringify(row.result.review.issues)===JSON.stringify(review.issues)&&row.result.candidate_ref&&(await this.projects.documents.readArtifact(id,row.result.candidate_ref)).toString()===currentText)repeated=true
-    if(review.status!=='content_issue'||ctx.step.round>=3||repeated)return {status:'rejected',reason:review.issues.map(i=>`${i.location}：${i.reason}`).join('\n'),result:{review,candidate_ref:candidateRef,unit_id:unit.id,trace:turn.trace,saved:true}}
-    return {result:{review,candidate_ref:candidateRef,unit_id:unit.id,trace:turn.trace},nextSteps:[stageStep('revise',{...metadata,phase:uid('phase'),candidate_ref:candidateRef},ctx.step.round+1)]}
+    let repeated=false;const currentText=(await this.projects.documents.readArtifact(id,candidateRef)).toString();for(const row of ctx.previousResults)if(row.result?.unit_id===unit.id&&row.result?.review&&JSON.stringify(row.result.review.issues.map(i=>[i.location,i.evidence]).sort())===JSON.stringify(review.issues.map(i=>[i.location,i.evidence]).sort())&&row.result.candidate_ref&&(await this.projects.documents.readArtifact(id,row.result.candidate_ref)).toString()===currentText)repeated=true
+    if(review.status!=='content_issue'||ctx.step.round>=turn.budget.max_revisions||repeated)return {status:'rejected',reason:[...(repeated?['同一候选及阻断问题重复，已停止无进展修订']:ctx.step.round>=turn.budget.max_revisions?['已达到本任务修订预算，候选已保留']:[]),...review.issues.map(i=>`${i.location}：${i.reason}`)].join('\n'),result:{review,reviewed_candidate_ref:candidateRef,candidate_ref:candidateRef,unit_id:unit.id,trace:turn.trace,saved:true}}
+    return {result:{review,reviewed_candidate_ref:candidateRef,candidate_ref:candidateRef,unit_id:unit.id,trace:turn.trace},nextSteps:[stageStep('revise',{...metadata,phase:uid('phase'),candidate_ref:candidateRef},ctx.step.round+1)]}
   }
+  requiresConfirmation(ctx,project){return nodeBoxes[ctx.task.node_type].pipeline.requiresConfirmation?.(project)===true}
   async afterUnits(ctx,manifest,manifestRef,done){const hooks=nodeBoxes[ctx.task.node_type].pipeline;return hooks.afterUnits?hooks.afterUnits.call(this,ctx,manifest,manifestRef,done):[stageStep('finish',{manifest_ref:manifestRef})]}
 }

@@ -9,7 +9,7 @@ export function displayContext(detail, task, step) {
   const input = step ? step.prompt?.input ?? (step.executor === 'program' ? boxInput : null) : boxInput
   const script = input?.basic_info?.actual_script ?? input?.current_script?.actual_script ?? input?.original_script
   const previous = step && detail.steps.some(row => row.task_id === task.id && row.seq < step.seq && ['generate', 'revise'].includes(row.kind))
-  const origin = metadata.document_version===4?'本次冻结任务资料':task.node_type === 'story_segments' ? '当前工作稿与故事大纲' : typeof script === 'string' ? (step?.kind === 'review' ? '本次候选稿' : previous ? '上一步候选稿与审核意见' : input?.original_script !== undefined ? '原始剧本' : '当前工作稿') : '本次任务参数'
+  const origin = metadata.document_version===4?'本次冻结任务资料':task.node_type === 'script_adaptation' ? '原剧本与完整改编稿' : typeof script === 'string' ? (step?.kind === 'review' ? '本次候选稿' : previous ? '上一步候选稿与审核意见' : input?.original_script !== undefined ? '原始剧本' : '当前工作稿') : '本次任务参数'
   const last = detail.steps.findLast(row => row.task_id === task.id && !['ready', 'running', 'skipped'].includes(row.step_status))
   const active = detail.steps.find(row => row.task_id === task.id && row.step_status === 'running')
   const report = boxReport(detail)
@@ -43,7 +43,7 @@ export function displayContext(detail, task, step) {
     step_name: step ? stepExecutionName(step,task) : '',
     step_kind: step?.kind || '',
     review_status: step?.kind === 'review' && ['done','rejected'].includes(step.step_status) && ['passed','content_issue','upstream_issue','rule_conflict'].includes(step.result?.review?.status) ? step.result.review.status : null,
-    ...(metadata.document_version===4&&['adaptation_plan','story_segments','shot_design','video_prompt'].includes(task.node_type)&&step?.executor==='ai'&&['generate','review','revise'].includes(step.kind)?{model_call:{goal:String(metadata.instruction||task.name||'执行本阶段任务').replace(/\s+/g,' ').slice(0,180),model:step.prompt?.model||'',request_ref:step.prompt?.input?.messages_ref||null,response_ref:step.result?.trace?.file_ref||null}}:{}),
+    ...(metadata.document_version===4&&['script_adaptation','shot_design','video_prompt'].includes(task.node_type)&&step?.executor==='ai'&&['generate','review','revise'].includes(step.kind)?{model_call:{goal:String(metadata.instruction||task.name||'执行本阶段任务').replace(/\s+/g,' ').slice(0,180),model:step.prompt?.model||'',request_ref:step.prompt?.input?.messages_ref||null,response_ref:step.result?.trace?.file_ref||null}}:{}),
     ...(metadata.document_version===4?{execution_detail_version:1,step_kind:step?.kind||'',activities:step?.result?.trace?.activities||[]}:{}),
   }
 }

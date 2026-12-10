@@ -2,16 +2,28 @@ import { join } from 'node:path'
 import { createSettingsService } from '@agent-modules/setting/service'
 import { createConfiguredModelClient } from '@agent-modules/http-client/configured-client'
 
-const gpt = { value: 'codex-gpt', label: 'GPT' }
+// 文本模型按官方公开上限声明：contextWindow为单次请求输入加输出的总token窗口，maxOutputTokens为单次最大输出token（含推理）。
+// codex-gpt 对应 drama-server 默认的 gpt-6-luna（上下文1,050,000、输出128,000）；
+// claude-local 由 drama-server 调用本机已登录的 Claude Code CLI，与 Codex 通道并存（Opus/Sonnet 5.5：上下文1,000,000、输出128,000）；
+// Qwen3.5-27B 原生上下文262,144、输出65,536，经Ollama时实际窗口还受num_ctx限制。
+const gpt = { value: 'codex-gpt', label: 'GPT', contextWindow: 1_050_000, maxOutputTokens: 128_000 }
+const claude = { value: 'claude-local', label: 'Claude（本地）', contextWindow: 1_000_000, maxOutputTokens: 128_000 }
+const qwen = { value: 'qwen3.5:27b', label: 'Qwen3.5 27B', contextWindow: 262_144, maxOutputTokens: 65_536 }
 export const modelOptions = {
-  session: [gpt],
-  text: [gpt, { value: 'qwen3.5:27b', label: 'Qwen3.5 27B' }],
+  session: [gpt, claude],
+  text: [gpt, claude, qwen],
   image: [{ value: 'gpt-image', label: 'GPT Image' }, { value: 'krea2 turbo V2.5', label: 'Krea2 Turbo V2.5' }],
   video: [{ value: 'MiniMax-H3', label: 'MiniMax H3' }],
 }
 export const settingsSpec = {
   language: { field: 'output_language', default: 'zh-CN', options: [{ value: 'zh-CN', label: '简体中文' }, { value: 'en', label: 'English' }] },
   models: Object.fromEntries(Object.entries(modelOptions).map(([kind, options]) => [kind, { options, default: options[0].value }])),
+}
+
+/** 返回所选模型的上下文窗口与单次输出上限；未声明上限的模型返回null，由调用方跳过上限检查。 */
+export function modelLimits(kind, value) {
+  const option = modelOptions[kind]?.find(item => item.value === value)
+  return option?.contextWindow && option?.maxOutputTokens ? { contextWindow: option.contextWindow, maxOutputTokens: option.maxOutputTokens } : null
 }
 
 export function createModelSettings(root, { onSessionModel, baseUrl = process.env.DRAMA_MODEL_BASE_URL || 'http://127.0.0.1:11435/v1' } = {}) {

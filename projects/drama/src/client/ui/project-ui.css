@@ -448,3 +448,6 @@ header,main,[role=status]{padding:16px}header{display:flex;align-items:center;ju
 .production-workspace .production-image-preview .section-head{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .production-workspace .production-image-preview>img{display:block;max-width:100%;max-height:72vh;width:auto;height:auto;object-fit:contain;margin:12px auto}
 .production-workspace .production-image-preview>a{display:inline-block;color:#dfc196;margin-top:8px}
+.production-rule-card{border:1px solid var(--border,#343a44);border-radius:10px;padding:12px;margin:12px 0}
+.production-rule-card h4{margin:0 0 8px}.production-rule-card textarea{box-sizing:border-box;display:block;width:100%;resize:vertical;margin:8px 0;padding:10px;background:var(--input-bg,#181a20);color:inherit;border:1px solid var(--border,#343a44);border-radius:6px;font:inherit}
+.production-rule-actions{display:flex;flex-wrap:wrap;gap:6px}.production-rule-confirm{margin-top:12px;padding:10px;border:1px solid var(--border,#66553d);border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere}.production-rule-confirm button{margin-right:6px}

@@ -7,7 +7,7 @@ import {fixture} from './helpers/production-fixture.js'
 const empty=()=>({characters:[],clothing:[],props:[],scenes:[],character_looks:[]})
 const content=()=>({scene:'家中',characters:[{name:'武松',look:'家常',opening_state:'站在桌旁'}],props:[{name:'竹筐',holder:'郓哥',opening_state:'背负'}],beats:[{duration_seconds:8,action:'郓哥放下竹筐',camera:'中景',scene_changes:'',effects:'',dialogues:[{speaker:'郓哥',text:'武二哥！',delivery:{emotion:'喜悦',volume:'正常',pace:'自然',breath:'平稳'}}],soundscape:'街头人声',music:''}]})
 const asset=(id,name)=>({id,name,description:'描述',image_ids:[],selected_image_id:null})
-function project(){return {adaptation_plan:{data:{character_plans:[],scene_plans:[]}},story_segments:{segments:[{id:'segment',revision:1}]},asset_library:{
+function project(){return {script_adaptation:{data:{title:'完整剧本',chapters:[{id:'chapter_one',title:'开场',body:'artifacts/script.txt'}]},state:{product_revision:1}},asset_library:{
  characters:[{...asset('long_character_1','武松／林峥'),character_plan_id:null,voice_profile:{description:'低沉',revision:1,reference_audio_ref:null}},{...asset('correct_yunge_uuid','郓哥'),character_plan_id:null,voice_profile:{description:'清亮',revision:1,reference_audio_ref:null}}],
  clothing:[],props:[asset('basket','竹筐')],scenes:[{...asset('home','家中'),scene_plan_id:null,layout:'',entrances:'',landmarks:''}],character_looks:[{...asset('home_look','家常'),character_id:'long_character_1',clothing_ids:[],prop_ids:[],hair_and_makeup:'束发'}]},shot_design:{shots:[]},asset_requirements:{items:[]}}}
 
@@ -26,11 +26,13 @@ test('模型Schema没有ID字段，名称编译为正确人物、造型、持物
 
 test('重做与局部修订保留稳定ID、图片和未修改镜头；审核名称视图无内部字段',()=>{
  const p=project(),raw={assets:empty(),shots:[content(),content()]},unit={segment_id:'segment'}
- const first=compileCandidate(unit,p,raw,{action:'generate'});p.shot_design.shots=structuredClone(first.shots)
+ const first=compileCandidate(unit,p,raw,{action:'generate'});p.shot_design.shots=structuredClone(first.shots).reverse()
+ const savedOrder=p.shot_design.shots.map(shot=>shot.id)
  p.asset_library.characters[0].image_ids=['existing_image'];p.asset_library.characters[0].selected_image_id='existing_image'
  p.asset_library.characters[0].voice_profile.reference_audio_ref='artifacts/voice.wav'
  raw.assets.characters=[{name:'武松',description:'保留人物更新说明',voice_description:'沉稳'}]
  const second=compileCandidate(unit,p,raw,{action:'generate'})
+ assert.deepEqual(p.shot_design.shots.map(shot=>shot.id),savedOrder,'编译不重排已保存的项目对象')
  assert.deepEqual(second.shots.map(s=>s.id),first.shots.map(s=>s.id))
  assert.equal(second.assets.characters[0].id,'long_character_1')
  assert.deepEqual(second.assets.characters[0].image_ids,['existing_image'])
@@ -46,7 +48,7 @@ test('重做与局部修订保留稳定ID、图片和未修改镜头；审核名
 
 test('新人物、场景、服装、道具和造型由程序建档关联，素材需求程序派生',()=>{
  const p=project(),raw={assets:empty(),shots:[content()]}
- p.adaptation_plan.data.character_plans=[{id:'plan_wang',name:'王婆'}]
+ p.script_adaptation.data.character_plans=[{id:'plan_wang',name:'王婆'}]
  raw.assets.characters=[{name:'王婆',description:'茶坊经营者',voice_description:'中年女声'}]
  raw.assets.clothing=[{name:'褐色外衣',description:'旧布外衣',group:''}]
  raw.assets.props=[{name:'茶壶',description:'粗陶茶壶'}]
@@ -83,7 +85,7 @@ test('同名歧义、未知名称、错误人物造型归属拒绝，不模糊�
 
 test('真实制作链模型用名称，程序产生引用，素材生成绑定及视频提示词仍可执行',async t=>{
  const f=await fixture(t)
- for(const stage of ['source_analysis','adaptation_plan','story_segments','shot_design','asset_preparation','reference_binding','clip_arrangement','video_prompt'])await f.run(stage)
+ for(const stage of ['source_analysis','script_adaptation','shot_design','asset_preparation','reference_binding','clip_arrangement','video_prompt'])await f.run(stage)
  const p=await f.project();assert.ok(p.shot_design.shots.every(s=>s.id&&s.characters[0].look_id&&s.beats[0].dialogues[0].speaker_id))
  const calls=f.calls.filter(c=>c.stage==='shot_design')
  for(const call of calls){

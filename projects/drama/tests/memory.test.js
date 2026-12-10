@@ -12,7 +12,7 @@ async function remember(f,scope,key,content,{stages=[],kind=scope==='engineering
 }
 
 test('两层记忆持久保存、Drama跨短剧共享偏好、短剧隔离及按主题/步骤覆盖',async t=>{
- const f=await fixture(t);await remember(f,'engineering','tone','工程克制表达');const own=await remember(f,'project','tone','本短剧强烈表达',{stages:['shot_design']});await remember(f,'project','unresolved','人物结局待用户决定',{kind:'open_question',stages:['adaptation_plan']})
+ const f=await fixture(t);await remember(f,'engineering','tone','工程克制表达');const own=await remember(f,'project','tone','本短剧强烈表达',{stages:['shot_design']});await remember(f,'project','unresolved','人物结局待用户决定',{kind:'open_question',stages:['script_adaptation']})
  assert.equal((await f.projects.memories.capture(f.context,'shot_design')).domain,'video_production');const restarted=new MemoryService(f.projects);assert.equal((await restarted.read('engineering',{}, {sessionId:'new-before-project'})).total,1);const p=(await restarted.read('project',{id:own.entry.id},f.context)).entry;assert.equal(p.content,'本短剧强烈表达');assert.equal(p.source.user_quote,p.content)
  assert.equal((await restarted.capture(f.context,'shot_design')).entries.find(e=>e.key==='tone').scope,'project');assert.equal((await restarted.capture(f.context,'source_analysis')).entries.find(e=>e.key==='tone').scope,'engineering')
  const other=await f.projects.create({name:'第二个短剧'},{sessionId:f.context.sessionId,requestId:randomUUID()}),context={sessionId:other.session_id,projectId:other.project_id},merged=await restarted.capture(context,'shot_design');assert.equal(merged.entries.length,1);assert.equal(merged.entries[0].content,'工程克制表达')
@@ -33,22 +33,22 @@ test('记忆并发冲突、同主题更新、归档恢复、删除及历史清�
 
 test('文本按索引读取冻结记忆；运行中更新不影响独立审核，新任务使用新版本',async t=>{
  let changed=false;const seen=[],f=await fixture(t,{script:'第一章\n张飞进入营帐。',author:async(body,ctx)=>{
-  const catalog=JSON.parse(body.messages[1].content);seen.push({stage:catalog.stage,action:catalog.action,messages:body.messages,catalog});const calls=body.messages.flatMap(m=>m.tool_calls||[])
+  const catalog=JSON.parse(body.messages[1].content);if(catalog.stage==='script_adaptation')return defaultAuthor(body,ctx);seen.push({stage:catalog.stage,action:catalog.action,messages:body.messages,catalog});const calls=body.messages.flatMap(m=>m.tool_calls||[])
   if(catalog.memory_index.entries.length&&!calls.some(c=>c.function.name==='read_memory')){
    if(!changed){changed=true;const current=await ctx.projects.memories.read('project',{}, {sessionId:f.context.sessionId});await ctx.projects.memories.change('project',{action:'upsert',key:'tone',title:'风格',content:'新版：只在高潮爆发',kind:'decision',stages:[],expected_revision:current.revision,user_quote:'只在高潮爆发'},f.context)}
    return reply(catalog.memory_index.entries.map(e=>call('read_memory',{id:e.id})))
   }
   return defaultAuthor(body,ctx)
  }})
- await remember(f,'project','tone','旧版：整体沉稳');await f.run('source_analysis');const first=await f.run('adaptation_plan');assert.ok(first.tasks[0].metadata.memory_snapshot_ref)
- const reads=seen.filter(c=>c.stage==='adaptation_plan').flatMap(c=>c.messages.filter(m=>m.role==='tool').map(m=>m.content));assert.ok(reads.some(s=>s.includes('旧版：整体沉稳')));assert.ok(reads.every(s=>!s.includes('新版：只在高潮爆发')))
+ await remember(f,'project','tone','旧版：整体沉稳');await f.run('source_analysis');await f.run('script_adaptation');const first=await f.run('shot_design');assert.ok(first.tasks[0].metadata.memory_snapshot_ref)
+ const reads=seen.filter(c=>c.stage==='shot_design').flatMap(c=>c.messages.filter(m=>m.role==='tool').map(m=>m.content));assert.ok(reads.some(s=>s.includes('旧版：整体沉稳')));assert.ok(reads.every(s=>!s.includes('新版：只在高潮爆发')))
  for(const item of seen.filter(c=>c.action==='review'))assert.ok(!item.messages.some(m=>(m.tool_calls||[]).some(c=>c.function.name==='submit_candidate')))
- const initial=seen[0].catalog;assert.equal(Object.hasOwn(initial.memory_index.entries[0],'content'),false);await f.run('story_segments');assert.ok(seen.filter(c=>c.stage==='story_segments').some(c=>c.messages.some(m=>m.role==='tool'&&m.content.includes('新版：只在高潮爆发'))))
+ const initial=seen[0].catalog;assert.equal(Object.hasOwn(initial.memory_index.entries[0],'content'),false);await f.run('shot_design');assert.ok(seen.filter(c=>c.stage==='shot_design').some(c=>c.messages.some(m=>m.role==='tool'&&m.content.includes('新版：只在高潮爆发'))))
 })
 
 test('记忆变更后失败续接沿用原快照，分页检索不会把所有正文注入',async t=>{
- let fail=true;const f=await fixture(t,{script:'第一章\n张飞进入营帐。',author:async(body,ctx)=>{if(fail&&JSON.parse(body.messages[1].content).action==='review')throw new Error('审核中断');return defaultAuthor(body,ctx)}})
- await remember(f,'engineering','tone','旧偏好');await f.run('source_analysis');const start=await f.production.run('adaptation_plan',{}, {...f.context,requestId:randomUUID()}),failed=await f.production.wait(start.group_id);assert.equal(failed.status,'failed');const ref=failed.tasks[0].metadata.memory_snapshot_ref;await remember(f,'engineering','tone','新偏好');fail=false;const resumed=await f.run('adaptation_plan',{resume_of:start.group_id});assert.equal(resumed.tasks[0].metadata.memory_snapshot_ref,ref)
+ let fail=true;const f=await fixture(t,{script:'第一章\n张飞进入营帐。',author:async(body,ctx)=>{const catalog=JSON.parse(body.messages[1].content);if(fail&&catalog.stage==='shot_design'&&catalog.action==='review')throw new Error('审核中断');return defaultAuthor(body,ctx)}})
+ await remember(f,'engineering','tone','旧偏好');await f.run('source_analysis');await f.run('script_adaptation');const start=await f.production.run('shot_design',{}, {...f.context,requestId:randomUUID()}),failed=await f.production.wait(start.group_id);assert.equal(failed.status,'failed');const ref=failed.tasks[0].metadata.memory_snapshot_ref;await remember(f,'engineering','tone','新偏好');fail=false;const resumed=await f.run('shot_design',{resume_of:start.group_id});assert.equal(resumed.tasks[0].metadata.memory_snapshot_ref,ref)
  const snapshot=JSON.parse((await f.projects.documents.readArtifact(f.context.projectId,ref)).toString());assert.equal(snapshot.entries[0].content,'旧偏好')
  for(let i=0;i<23;i++)await remember(f,'project','key'+i,'正文'+i,{stages:['shot_design']});const current=await f.projects.memories.capture(f.context,'shot_design'),page=searchMemory(current);assert.equal(page.entries.length,20);assert.equal(page.total,24);assert.equal(searchMemory(current,{query:'正文22'}).entries[0].key,'key22');assert.ok(!JSON.stringify(page).includes('正文22'));await assert.rejects(mediaMemory(f.projects,{node_type:'video_render',metadata:{project_id:f.context.projectId,memory_snapshot_ref:ref}}),/不属于当前任务/)
 })
@@ -60,8 +60,8 @@ test('记忆harness-http验证会话、请求标识、冲突；工程偏好只�
 })
 
 test('图片使用适用记忆，视频直接发送已编译提示词并保留冻结记忆记录',async t=>{
- const f=await fixture(t,{script:'第一章\n张飞进入营帐。'});await remember(f,'engineering','visual','工程色调TOKEN_ENGINE',{stages:['asset_preparation']});await remember(f,'project','visual','本短剧色调TOKEN_PROJECT',{stages:['asset_preparation']});await remember(f,'project','voice','稳定声线TOKEN_VOICE',{stages:['video_render']});await remember(f,'project','plan','只影响规划TOKEN_PLAN',{stages:['adaptation_plan']})
- for(const stage of ['source_analysis','adaptation_plan','story_segments','shot_design','asset_preparation'])await f.run(stage)
+ const f=await fixture(t,{script:'第一章\n张飞进入营帐。'});await remember(f,'engineering','visual','工程色调TOKEN_ENGINE',{stages:['asset_preparation']});await remember(f,'project','visual','本短剧色调TOKEN_PROJECT',{stages:['asset_preparation']});await remember(f,'project','voice','稳定声线TOKEN_VOICE',{stages:['video_render']});await remember(f,'project','plan','只影响规划TOKEN_PLAN',{stages:['script_adaptation']})
+ for(const stage of ['source_analysis','script_adaptation','shot_design','asset_preparation'])await f.run(stage)
  const images=f.requests.filter(r=>r.path==='/images/generations');assert.ok(images.length);assert.ok(images.every(r=>r.body.prompt.includes('TOKEN_PROJECT')&&!r.body.prompt.includes('TOKEN_ENGINE')&&!r.body.prompt.includes('TOKEN_PLAN')))
  let p=await f.project();for(const key of ['scenes','character_looks'])for(const asset of p.asset_library[key])await f.edit({kind:'image_select',stage:'asset_preparation',target_id:asset.id,image_id:asset.image_ids[0]});p=await f.project();await f.edit({kind:'confirm_stage',stage:'asset_preparation',expected_revision:projectNodeStates(p).asset_preparation.product_revision})
  for(const stage of ['reference_binding','clip_arrangement','video_prompt','video_render'])await f.run(stage)

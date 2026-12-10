@@ -26,12 +26,12 @@ test('新入口纯程序创建V3并保持幂等、短剧归属与外置原稿',a
  const task=f.records.tasks.detail(f.records.scope,c.group_id);assert.deepEqual(task.steps.map(s=>s.executor),['program']);assert.equal(task.tasks[0].metadata.document_version,4);assert.equal(boxReport(task).session_id,c.session_id)
 })
 test('人工编辑走Task，冲突保留旧产物，重试不重复写入',async t=>{
- const f=await fixture(t),{c,context}=await created(f),p=(await f.projects.snapshot(c.session_id)).project,command={kind:'product',stage:'adaptation_plan',expected_revision:0,value:{...p.adaptation_plan.data,style:'尊重原著'}}
- const result=await f.projects.edit(command,{...context,requestId:'manual-1'});assert.equal(result.project.adaptation_plan.data.style,'尊重原著');assert.equal(result.project.adaptation_plan.state.status,'draft')
+ const f=await fixture(t),{c,context}=await created(f),p=(await f.projects.snapshot(c.session_id)).project,command={kind:'product',stage:'script_adaptation',expected_revision:0,value:{...p.script_adaptation.data,title:'尊重原著'}}
+ const result=await f.projects.edit(command,{...context,requestId:'manual-1'});assert.equal(result.project.script_adaptation.data.title,'尊重原著');assert.equal(result.project.script_adaptation.state.status,'draft')
  const repeated=await f.projects.edit(command,{...context,requestId:'manual-1'});assert.equal(repeated.project.document_revision,result.project.document_revision)
  await assert.rejects(f.projects.edit({...command,value:{...command.value,style:'覆盖'}},{...context,requestId:'manual-1'}),/不同编辑内容/)
- await f.projects.edit(command,{...context,requestId:'manual-2'})
- assert.equal((await f.projects.snapshot(c.session_id)).project.adaptation_plan.data.style,'尊重原著')
+ await assert.rejects(f.projects.edit(command,{...context,requestId:'manual-2'}),/产物已被修改/)
+ assert.equal((await f.projects.snapshot(c.session_id)).project.script_adaptation.data.title,'尊重原著')
  const task=f.records.tasks.detail(f.records.scope,result.group_id);assert.equal(task.steps[0].result.saved,true);assert.equal(task.steps[0].result.payload_ref,task.tasks[0].metadata.payload_ref)
 })
 test('正文编辑创建不可变文件版本，不改其他阶段或原始文件',async t=>{
@@ -40,7 +40,7 @@ test('正文编辑创建不可变文件版本，不改其他阶段或原始文�
  const result=await f.projects.edit({kind:'artifact_text',stage:'editing',ref,value:'新预览说明',expected_revision:1},context)
  assert.notEqual(result.project.editing.preview_ref,ref);assert.equal((await f.projects.documents.readArtifact(c.project_id,ref)).toString(),'旧预览说明')
  assert.equal((await f.projects.documents.readArtifact(c.project_id,result.project.editing.preview_ref)).toString(),'新预览说明')
- await assert.rejects(f.projects.edit({kind:'artifact_text',stage:'story_segments',ref,value:'错误跨阶段',expected_revision:0},context),/不属于/)
+ await assert.rejects(f.projects.edit({kind:'artifact_text',stage:'script_adaptation',ref,value:'错误跨阶段',expected_revision:0},context),/不属于/)
 })
 test('V3短剧HTTP支持创建/人工编辑/分页正文并拒绝旧AI端点',async t=>{
  const f=await fixture(t),handler=createProjectHttpHandler(f.projects,{authorize:()=>null,models:{read:async()=>({}),save:async x=>x}}),server=createServer(handler)
@@ -51,7 +51,7 @@ test('V3短剧HTTP支持创建/人工编辑/分页正文并拒绝旧AI端点',as
  const changed=await send('/project'+query,{project_id:c.project_id,request_id:'http-edit',command:{kind:'basic_info',expected_revision:0,value:{name:'改名',creation_mode:'剧本',aspect_ratio:'16:9',output_language:'zh-CN'}}},'PATCH');assert.equal(changed.status,200);assert.equal((await changed.json()).project.basic_info.name,'改名')
  assert.equal((await send('/script-optimization'+query,{})).status,410)
  assert.equal((await fetch(base+'/node-rules'+query+'&node_type=source_analysis')).status,200)
- assert.equal((await fetch(base+'/task-history'+query+`&project_id=${c.project_id}&node_type=adaptation_plan`)).status,200)
+ assert.equal((await fetch(base+'/task-history'+query+`&project_id=${c.project_id}&node_type=script_adaptation`)).status,200)
 })
 test('删除解除新短剧绑定，空会话不关联已删短剧',async t=>{
  const f=await fixture(t),{c,context}=await created(f),result=await f.projects.remove(context)
@@ -59,11 +59,11 @@ test('删除解除新短剧绑定，空会话不关联已删短剧',async t=>{
 })
 
 test('执行状态只查询同短剧最新终态，排除活动任务，含续接group且不修改Task',()=>{
- const task=(id,order,status,project='p',stage='story_segments')=>({id,group_id:'g_'+id,queue_order:order,task_status:status,node_type:stage,metadata:{project_id:project},end_reason:id+'_reason'})
+ const task=(id,order,status,project='p',stage='script_adaptation')=>({id,group_id:'g_'+id,queue_order:order,task_status:status,node_type:stage,metadata:{project_id:project},end_reason:id+'_reason'})
  const tasks=[task('old',1,'failed'),task('new',3,'cancelled'),task('active',4,'running'),task('foreign',8,'failed','other'),task('unknown',9,'completed','p','unknown'),task('middle',2,'completed')],before=structuredClone(tasks)
  let reads=0;const service={records:{scope:'drama',tasks:{store:{read:(scope,options)=>{assert.equal(scope,'drama');assert.deepEqual(options,{steps:false});reads++;return {tasks}}}}}}
  const result=ProjectWorkspaceService.prototype.executionStates.call(service,'p')
- assert.deepEqual(result,{story_segments:{task_id:'new',group_id:'g_new',status:'cancelled',reason:'new_reason'}});assert.equal(reads,1);assert.deepEqual(tasks,before)
+ assert.deepEqual(result,{script_adaptation:{task_id:'new',group_id:'g_new',status:'cancelled',reason:'new_reason'}});assert.equal(reads,1);assert.deepEqual(tasks,before)
 })
 
 test('查询执行状态不写回项目、不递增文档版本，node-states接口保留独立状态',async t=>{

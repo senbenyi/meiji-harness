@@ -11,7 +11,7 @@ const fieldLabels = {
   region: '地域与气候', appearance: '基本团队形象', demeanor: '群体气质', visual_identity: '视觉标识',
   signature_props: '标志性道具', immutable_traits: '不可改特征', costumes: '服装',
   layout: '固定布局', materials: '材质与色彩', lighting: '基础光照', entrances_and_routes: '出入口与路线', fixed_landmarks: '固定地标',
-  previous_shot_connection: '前镜衔接', story_segment_id: '故事段', key_anchor_ids: '关键锚点', scene: '场景',
+  previous_shot_connection: '前镜衔接', script_revision: '剧本版本', key_anchor_ids: '关键锚点', scene: '场景',
   scene_id: '场景 ID', state: '开场状态', spatial_setup: '空间关系', characters: '角色', character_id: '角色 ID',
   costume_id: '服装 ID', presence: '在场状态', position: '站位', facing: '朝向', gaze_target: '目光对象',
   beats: '节拍', action: '动作', camera: '摄影', scene_changes: '环境变化', effects: '特效', audio: '声音',

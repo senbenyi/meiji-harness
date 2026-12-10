@@ -10,7 +10,7 @@ const forbidden=kind=>async()=>{throw new Error(`不应调用${kind}模型`)}
 test('制作步骤选择所属类型执行器，错误类型和内部步骤不能绕过入口',async t=>{
   const f=await fixture(t),service=f.production
   assert.equal(service.executors.size,projectStages.length-1)
-  const text=service.executorFor('adaptation_plan'),image=service.executorFor('asset_preparation'),video=service.executorFor('video_render'),program=service.executorFor('editing')
+  const text=service.executorFor('script_adaptation'),image=service.executorFor('asset_preparation'),video=service.executorFor('video_render'),program=service.executorFor('editing')
   assert.equal(new Set([text,image,video,program]).size,4);assert.equal(service.executorFor('source_analysis'),program)
   assert.throws(()=>service.executorFor('project'),/未知制作步骤/)
   assert.throws(()=>service.plan({node_type:'missing',metadata:{production:true}}),/未知制作步骤/)
@@ -28,7 +28,7 @@ test('各类型只调用自己的模型；图片/视频失败续接保留已完�
   const f=await fixture(t),service=f.production,models=f.models,original={text:service.textClient,image:models.generateImage,video:models.generateVideo,download:service.mediaClient}
   models.generateImage=forbidden('图片');models.generateVideo=forbidden('视频')
   const prepared=await f.run('source_analysis');assert.deepEqual(prepared.steps.map(s=>s.kind),['prepare','execute','finish']);assert.equal(f.requests.length,0);
-  for(const stage of ['adaptation_plan','story_segments','shot_design']){
+  for(const stage of ['script_adaptation','shot_design']){
     const result=await f.run(stage);assert.ok(result.steps.some(s=>s.kind==='generate'));assert.ok(result.steps.some(s=>s.kind==='review'))
   }
   service.textClient={turn:forbidden('文本')};let imageCalls=0

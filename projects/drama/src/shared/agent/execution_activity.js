@@ -2,7 +2,7 @@
 const phases={prepare:'准备执行',generate:'生成内容',review:'独立审核',revise:'按问题修订',finish:'保存并结束',execute:'执行程序步骤',create:'创建短剧',manual_edit:'保存人工编辑'}
 const actions={generate:'生成',review:'审核',revise:'修订'}
 const trim=(value,limit=240)=>typeof value==='string'?value.slice(0,limit):''
-const fieldNames={'/adaptation_plan':'全篇改编指导','/source_analysis':'原著解析','/asset_library':'素材索引','/story_segments':'故事定稿','/shot_design':'文字分镜'}
+const fieldNames={'/script_adaptation':'完整改编剧本','/source_analysis':'原著解析','/asset_library':'素材索引','/shot_design':'文字分镜'}
 const location=args=>fieldNames[args.pointer]||trim(args.pointer,100)
 const range=args=>Number.isSafeInteger(args.start)&&Number.isSafeInteger(args.end)&&args.end>args.start?`第 ${args.start+1}–${args.end} 字符`:''
 export function executionPhase(kind,nodeType){return kind==='execute'&&nodeType==='asset_preparation'?'生成素材图片':kind==='execute'&&nodeType==='video_render'?'生成视频分片':phases[kind]||kind||'执行步骤'}

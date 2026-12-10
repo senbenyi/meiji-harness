@@ -1,4 +1,5 @@
 import {projectNodeStates} from '../shared/production/production_stages.js'
+import {changeRuleBook} from './rule_book.js'
 import { assertSourceText } from "../shared/text/source.js";
 import {
   mkdir,
@@ -52,6 +53,8 @@ export class ProjectDocumentStore {
         document.source_analysis.chapters,
       );
     }
+    const script = document.script_adaptation.data;
+    for(const chapter of script.chapters)if(!chapter.title.trim()||!chapter.body.endsWith('.txt')||!(await this.readArtifact(id,chapter.body)).toString().trim())throw new TypeError('章节必须引用真实非空正文文件');
     await this.validateImages?.(document);
     const path = join(this.directory(id), "project.json"),
       temp = join(this.directory(id), `.project-${randomUUID()}.tmp`);
@@ -245,7 +248,7 @@ export class ProjectDocumentStore {
       const check = async (value) => {
         if (!value || typeof value !== "object") return;
         for (const [key, item] of Object.entries(value)) {
-          if (key.endsWith("_ref") && typeof item === "string")
+          if ((key.endsWith("_ref") || stage === "script_adaptation" && key === "body") && typeof item === "string")
             await this.#artifactPath(id, item);
           else if (item && typeof item === "object") await check(item);
         }
@@ -280,7 +283,7 @@ export class ProjectDocumentStore {
       const replace = (value) => {
         if (!value || typeof value !== "object") return;
         for (const [key, item] of Object.entries(value)) {
-          if (key.endsWith("_ref") && item === ref) {
+          if ((key.endsWith("_ref") || stage === "script_adaptation" && key === "body") && item === ref) {
             value[key] = replacement;
             found = true;
           } else if (item && typeof item === "object") replace(item);
@@ -291,7 +294,7 @@ export class ProjectDocumentStore {
         typeof value === "object" &&
         Object.entries(value).some(
           ([key, item]) =>
-            (key.endsWith("_ref") && item === ref) ||
+            ((key.endsWith("_ref") || stage === "script_adaptation" && key === "body") && item === ref) ||
             (item && typeof item === "object" && contains(item)),
         );
       if (!contains(value)) throw new TypeError("正文不属于本阶段产物");
@@ -377,7 +380,7 @@ export class ProjectDocumentStore {
     const result = {};
     for (const [key, item] of Object.entries(value)) {
       if (
-        key.endsWith("_ref") &&
+        (key.endsWith("_ref") || key === "body") &&
         item &&
         typeof item === "object" &&
         !Array.isArray(item) &&
@@ -407,11 +410,19 @@ export class ProjectDocumentStore {
       const node = projectNodeStates(document)[stage];
       if (!node) throw new TypeError("未知步骤");
       if (!node.rules) throw new TypeError("此步骤不使用模型补充规则");
-      if (stage !== 'adaptation_plan' && JSON.stringify(node.rules) !== JSON.stringify(previous))
+      if(node.rules.book)throw new TypeError('规则已按条管理，请通过规则管理修改');
+      if (JSON.stringify(node.rules) !== JSON.stringify(previous))
         throw Object.assign(new Error("规则已被修改"), {
           code: "EDIT_CONFLICT",
         });
       node.rules = value;
+      return document;
+    });
+  }
+  async changeRules(id,stage,command,defaults){
+    return this.mutate(id,document=>{
+      const node=projectNodeStates(document)[stage];if(!node?.rules)throw new TypeError('此步骤不使用模型规则');
+      node.rules={...node.rules,book:changeRuleBook(node.rules.book||defaults,command)};
       return document;
     });
   }
@@ -424,7 +435,7 @@ export class ProjectDocumentStore {
       throw new TypeError("阶段或意见内容无效");
     return this.#serial(id, async () => {
       const document = await this.read(id);
-      if (stage !== 'adaptation_plan' && projectNodeStates(document)[stage].opinion !== previous)
+      if (projectNodeStates(document)[stage].opinion !== previous)
         throw Object.assign(new Error("意见已被修改，请刷新"), {
           code: "EDIT_CONFLICT",
         });

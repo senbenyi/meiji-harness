@@ -21,6 +21,7 @@ export function createProductionRoutes(projects){
       json(res,200,await projects.memories.change(scope,await body(req,32768),context));return true
     }
     const project=await projects.context(sessionId,url.searchParams.get('project_id')||undefined)
+    if(req.method==='GET'&&url.pathname==='/api/drama/production-script'){const text=await service.exportScript(project);res.writeHead(200,{'content-type':'text/plain; charset=utf-8','cache-control':'private, no-store','content-disposition':`attachment; filename=script.txt; filename*=UTF-8''${encodeURIComponent(project.script_adaptation.data.title+'.txt')}`});res.end(text);return true}
     if(req.method==='GET'&&url.pathname==='/api/drama/production-rules'){json(res,200,await service.rules(project,url.searchParams.get('stage')));return true}
     if(req.method==='GET'&&url.pathname==='/api/drama/production-file'){
       const ref=url.searchParams.get('ref');let bytes
@@ -34,6 +35,7 @@ export function createProductionRoutes(projects){
     }
     if(req.method!=='POST'){json(res,405,{message:'不支持的制作请求'});return true}
     if(req.headers['x-drama-request']!=='1'){json(res,403,{message:'缺少面板请求标识'});return true}
+    if(url.pathname==='/api/drama/production-rules'){json(res,200,await service.changeRules(project,url.searchParams.get('stage'),await body(req)));return true}
     const cancel=url.pathname.match(/^\/api\/drama\/production-tasks\/([^/]+)\/cancel$/)
     if(cancel){json(res,200,await service.cancel(decodeURIComponent(cancel[1]),{sessionId,projectId:project.basic_info.id}));return true}
     const run=url.pathname.match(/^\/api\/drama\/production\/([a-z_]+)$/)

@@ -1,5 +1,4 @@
 import {promptContext} from '../../src/node_box/video_prompt/runtime/context.js'
-import {makePlan} from './adaptation-plan.js'
 import assert from 'node:assert/strict'
 import {mkdtemp,rm,readFile,writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
@@ -51,26 +50,27 @@ export async function defaultAuthor(body,{projects,calls}){
  const previous=body.messages.flatMap(m=>m.tool_calls||[])
  if(!previous.some(c=>['read_source','read_file','read_candidate','read_unit'].includes(c.function.name))){
    const reads=catalog.unit_material_included?[]:[call('read_unit')]
-   for(const range of unit.source_spans||[])for(let start=range.start;start<range.end;start+=16000)reads.push(call('read_source',{start,end:Math.min(start+16000,range.end)}))
-   for(const ref of unit.read_refs||[])reads.push(call('read_file',{ref,start:0,end:16000}))
+   if(!catalog.source_included){
+    for(const range of unit.source_spans||[])for(let start=range.start;start<range.end;start+=16000)reads.push(call('read_source',{start,end:Math.min(start+16000,range.end)}))
+    for(const ref of unit.read_refs||[])reads.push(call('read_file',{ref,start:0,end:16000}))
+   }
    if(action!=='generate'&&!catalog.candidate_included)for(let start=0;start<catalog.candidate_characters;start+=16000)reads.push(call('read_candidate',{start,end:Math.min(start+16000,catalog.candidate_characters)}))
    if(reads.length)return reply(reads)
  }
  const missed=body.messages.filter(m=>m.role==='tool'&&JSON.parse(m.content).error?.includes('读取预算')).map(m=>previous.find(c=>c.id===m.tool_call_id)).filter(c=>!body.messages.some(m=>m.role==='tool'&&previous.find(x=>x.id===m.tool_call_id)?.function.arguments===c.function.arguments&&previous.find(x=>x.id===m.tool_call_id)?.function.name===c.function.name&&!JSON.parse(m.content).error));if(missed.length)return reply(missed.map(c=>call(c.function.name,JSON.parse(c.function.arguments))))
  if(action==='review')return reply([call('submit_review',{output:{status:'passed',issues:[],suggestions:[]}})])
  if(stage==='shot_design'&&action==='revise')return reply([call('submit_candidate',{output:{assets:{characters:[],clothing:[],props:[],scenes:[],character_looks:[]},shot_updates:[],shot_additions:[],shot_removals:[],shot_order:[]}})])
- const snapshot=JSON.parse((await projects.documents.readArtifact(catalog.project_id,catalog.materials.snapshot_ref)).toString()),p=snapshot
+ const p=stage==='script_adaptation'?null:JSON.parse((await projects.documents.readArtifact(catalog.project_id,catalog.materials.snapshot_ref)).toString())
  let output
- if(stage==='adaptation_plan')output=makePlan({direction:'风格：保持原著气质并强化戏剧张力；受众：未指定，待确认；改编尺度：保留主线，适度强化因果；保留：人物关系和关键对白；允许调整：重复表达与动作呈现',requirements:['保留对白原文'],development:'保留原著主线，以人物动机强化营帐对峙的张力；具体分段和衔接由定稿完成。',character_plans:[{id:'cp_zhang',name:'张飞',description:'魁梧勇猛',motivation:'直面对手',relationships:'与对手形成对峙',arc:'由进帐到主动迎战'}],scene_plans:[{id:'sp_tent',name:'营帐',function:'对峙',description:'营帐内部'}],group_plans:[]})
- if(stage==='story_segments'){
-  const existing=p.story_segments.segments.filter(s=>unit.kind!=='story_audit'||unit.segment_ids.includes(s.id))
-  const count=unit.kind==='story_audit'?existing.length:2
-  output={segments:Array.from({length:count},(_,i)=>({id:existing[i]?.id||`seg_story_${i+1}`,title:i?'后续对峙':'营帐对峙',body:'张飞走进营帐，直视对方，说：“来战！”',continuity:'开场走入营帐；结尾站在帐中直视对手。'}))}
+ if(stage==='script_adaptation'){
+  const chapter={title:'营帐',body:'第一场 营帐 内 日\n张飞走进营帐，直视对方，说：“来战！”\n对方握紧兵器，张飞停步。\n（完）'}
+  output=unit.chapter_id?chapter:{title:'营帐对峙',chapters:[chapter]}
  }
  if(stage==='shot_design'){
-  const character=p.asset_library.characters.find(c=>c.name==='张飞'),scene=p.asset_library.scenes.find(s=>s.name==='营帐'),segment=p.story_segments.segments.find(s=>s.id===unit.segment_id),shotId='shot_'+segment.id
+  const character=p.asset_library.characters.find(c=>c.name==='张飞'),scene=p.asset_library.scenes.find(s=>s.name==='营帐')
   output={assets:{characters:[{name:character.name,description:character.description,voice_description:'低沉浑厚的成熟男声'}],clothing:[{name:'战袍',description:'深色战袍',group:''}],props:[],scenes:[],character_looks:[{name:'张飞战袍定妆',description:'张飞穿深色战袍',character:character.name,clothing:['战袍'],props:[],hair_and_makeup:'束发'}]},shots:[{scene:scene.name,characters:[{name:character.name,look:'张飞战袍定妆',opening_state:'帐中站立'}],props:[],beats:[{duration_seconds:4,action:'张飞直视对方',camera:'固定中景',scene_changes:'',effects:'',dialogues:[{speaker:character.name,text:'来战！',delivery:{emotion:'愤怒',volume:'高',pace:'短促',breath:'有力'}}],soundscape:'营帐内轻微风声',music:''}]}]}
  }
+ if(stage==='shot_design')output.shots.push(structuredClone(output.shots[0]))
  if(stage==='video_prompt')output={prompt:mockPrompt(promptContext(p,p.clip_arrangement.clips.find(c=>c.id===unit.clip_id)))}
  return reply([call('submit_candidate',{output})])
 }

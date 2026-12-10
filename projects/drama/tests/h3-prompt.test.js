@@ -44,7 +44,7 @@ test('文本、首帧及首尾帧按base三段编译，音频独立编号并绑�
  assert.throws(()=>compilePrompt(unit,{...fields,subject_definitions:fields.subject_definitions.replace('<Audio 1> provides','<Audio 2> provides')}),/未提供/)
 })
 test('真实发送保留官方六段和图片顺序，引用变化时在视频调用前失败',async t=>{
- const f=await fixture(t);for(const stage of ['source_analysis','adaptation_plan','story_segments','shot_design','asset_preparation','reference_binding','clip_arrangement','video_prompt'])await f.run(stage)
+ const f=await fixture(t);for(const stage of ['source_analysis','script_adaptation','shot_design','asset_preparation','reference_binding','clip_arrangement','video_prompt'])await f.run(stage)
  let p=await f.project(),item=p.video_prompt.items[0],clip=p.clip_arrangement.clips[0]
  await f.run('video_render',{unit_id:clip.id});const sent=f.requests.filter(r=>r.path==='/videos/generations')[0].body
  assert.equal(sent.prompt,(await f.projects.documents.readArtifact(p.basic_info.id,item.prompt_ref)).toString());assert.ok(sent.prompt.startsWith('subject_definitions:\n'));assert.ok(sent.prompt.includes('<Subject 1>'));assert.ok(sent.prompt.includes('<d>[Chinese] 来战！</d>'))
