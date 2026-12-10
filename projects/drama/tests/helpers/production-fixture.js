@@ -63,7 +63,7 @@ export async function defaultAuthor(body,{projects,calls}){
  const p=stage==='script_adaptation'?null:JSON.parse((await projects.documents.readArtifact(catalog.project_id,catalog.materials.snapshot_ref)).toString())
  let output
  if(stage==='script_adaptation'){
-  const chapter={title:'营帐',body:'第一场 营帐 内 日\n张飞走进营帐，直视对方，说：“来战！”\n对方握紧兵器，张飞停步。\n（完）'}
+  const chapter={title:'营帐',scenes:[{location:'营帐',time:'日',interior_exterior:'内景',body:'张飞走进营帐，直视对方，说：“来战！”\n对方握紧兵器，张飞停步。\n（完）'}]}
   output=unit.chapter_id?chapter:{title:'营帐对峙',chapters:[chapter]}
  }
  if(stage==='shot_design'){

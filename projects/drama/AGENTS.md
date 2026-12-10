@@ -13,8 +13,8 @@
 
 - 插件 `index.js` 组装 `ProjectWorkspaceService`、公共记录、设置和路由；`src/main_agent/session/index.js` 注册当前可执行工具，不向主Agent注入已退役节点指导。
 - `src/drama_runtime/drama_document.js` 维护运行Schema和结构/引用校验；`drama_document_store.js` 保存V4与不可变文件；`drama_workspace_service.js` 提交Task、维护工作区/会话和请求幂等。
-- 当前运行文档的script_adaptation节点与新模型共用id/type/data/state，data为title及有序chapters，章节含程序维护的稳定id、title和不可变TXT正文引用body。state保存product_revision、checkpoint和chapter_reviews；审核覆盖按实际id/title/body引用核对，人工编辑清理检查点及已变化章节的审核资格。
-- 剧本改编按用户要求直接输出适合拍视频的完整剧本，以章节为唯一结构层级；章内为连续正文，不再分段、分节或分场，不设置子标题、场景编号或场景标记，正文与对白可正常换行。不输出规划表、故事段数组或资产。资产由后续分镜按名称定义并编译稳定ID，现有character_plan_id/scene_plan_id只能为null。
+- 当前运行文档的script_adaptation节点与新模型共用id/type/data/state，data为title及有序chapters，章节含程序维护的稳定id、title和有序scenes（每场含scene_number、location、time、interior_exterior与不可变TXT正文引用body）。state保存product_revision、checkpoint和chapter_reviews；审核覆盖按实际id/title及全部场次字段与正文引用核对，人工编辑清理检查点及已变化章节的审核资格。
+- 剧本改编按用户要求直接输出适合拍视频的完整剧本，产物为chapters[{id,title,scenes[]}]，每场为结构化字段{scene_number,location,time,interior_exterior,body}：scene_number由程序按章内顺序从1编号，模型只写地点、时间、内外景（仅“内景”/“外景”全称）和本场正文；body为不可变TXT引用，正文不再写场景标题、场次编号或其他小标题，对白可正常换行。不输出规划表、故事段数组或资产。资产由后续分镜按名称定义并编译稳定ID，现有character_plan_id/scene_plan_id只能为null。
 - 剧本改编使用complete单元：生成、独立审核和修改开始时，程序一次读取冻结原件全文，放入input.original_material；已有最新稿放入input.current_script（包括审核未通过稿，重新生成时也提供参考），指定章的相邻正文放入input.related_chapters。全文模式不暴露分页读取工具，不受原有16000字符分页和32000字符单轮读取预算限制；覆盖记录仅按实际提供的正文登记。全篇返回title/chapters各章全文，指定unit_id章节只返回该章title/body全文，检查相邻衔接，不擅改其他章；超范围问题报告upstream_issue。input按长资料在前排列（original_material、current_script、related_chapters），其后为rules、user_requirements、review_feedback、scope（整稿/指定章序号、章节目录与范围说明）和operation；资料齐备时工具只剩submit并以toolChoice required要求提交，重试只带最近一轮记录。无原著解析前置，不恢复独立故事分段步骤。其他节点保留各自按需读取策略。
 - `src/node_box/project/runtime/executor.js` 执行创建/导入/人工编辑等程序步骤，`src/main_agent/tools/project/fields.js`声明创建工具入参，创建工具与参数同属main_agent/tools/project，实际执行器仍归盒子，`ui/panel`保留共用项目弹框及原稿导入。Service创建/提交Task；Executor执行步骤；公共TaskManager负责状态、时间和任务数据库，不直接写Task表。一次业务操作一个Task，内部重试追加Step。
 - 模型上限：`src/settings/model-settings.js`的session/text选项声明官方`contextWindow`（输入加输出总窗口）与`maxOutputTokens`，`modelLimits`供调用方读取；主Agent登记取同一配置。文本盒子调用前按估算token预检输入（窗口减输出预留），超限报MODEL_INPUT_LIMIT不发请求；单轮输出超上限报MODEL_OUTPUT_LIMIT；剧本改编系统提示按输出上限换算正文字数上限。未声明上限的模型跳过检查。新增模型选项须同时填写两项上限。
@@ -39,8 +39,8 @@
 - 素材与人物定妆在实际所需图片齐全后直接通过，不设置审核或选图通过门槛；选图可独立操作；参考绑定优先已选图，未选的唯一候选直接选用，多候选未选或确实无图才提示处理。图片缺失/生成失败不能显示通过。
 - 所有步骤支持人工编辑。保存产物与审核通过独立；人工修改为待核对，保留意见、规则和历史。版本冲突、项目归属、活动Task、ID/引用及真实文件检查不能绕过。
 - 不恢复input_hash/output_hash或按hash拒绝保存、自动标记下游/图片过期；是否重做按实际变化和用户目标判断。
-- 五个制作AI盒子的skills仅保留<节点>-spec.md，按“生成规则”“审核规则”分节提供默认规则，不单独维护output-format.json。项目运行Schema是字段结构的唯一来源，model_projection.js自动派生节点可写结构；文本审核共用reviewContract。规则页面仅保留两组切换、整体编辑框和“保存规则”，不显示逐条确认清单、计数、版本或复杂说明。save_documents一次原子保存两组并立即生效，删除和排序随本次保存应用；清空不回填。剧本默认规则仅保留简明业务要求，不追加角色长段。已有任务继续用原冻结记录，辅助记忆整理保留原流程。
-- 当前短剧、当前节点的规则存于rules.book，generate/review两组保留内部版本记录；整份保存校验book修订号及两组所见原文，全部成功或完全不写。首次未编辑默认内容也可直接保存采用。旧rules.spec只作首次显示来源，book创建后不能被旧补充编辑覆盖。规则保存不改业务产物版本，不能绕过程序数据、文件和范围校验。
+- 五个制作AI盒子的skills仅保留<节点>-spec.md，按“生成规则”“审核规则”分节提供默认规则，不单独维护output-format.json。项目运行Schema是字段结构的唯一来源，model_projection.js自动派生节点可写结构；文本审核共用reviewContract。规则页面仅保留两组切换、整体编辑框和“保存规则”，不显示逐条确认清单、计数、版本或复杂说明。本地默认规则（<节点>-spec.md）启动即生效：短剧从未保存规则时，任务冻结与规则页均直接采用默认规则，无须保存；旧rules.spec补充只导入为未确认草稿。save_documents一次原子保存两组并立即生效，删除和排序随本次保存应用；清空不回填。剧本默认规则仅保留简明业务要求，不追加角色长段。已有任务继续用原冻结记录，辅助记忆整理保留原流程。
+- 当前短剧、当前节点的规则存于rules.book，generate/review两组保留内部版本记录；整份保存校验book修订号及两组所见原文，全部成功或完全不写。未编辑时无须保存，保存按钮仅在内容变化时可用。旧rules.spec只作首次显示来源，book创建后不能被旧补充编辑覆盖。规则保存不改业务产物版本，不能绕过程序数据、文件和范围校验。
 - 剧本改编固定三类业务输入：input.original_material是原剧本，input.user_requirements是会话真实用户需求或面板执行意见，input.rules只含规则管理中当前动作的冻结正文。最新稿、审核反馈、相邻章作为独立参考，不升级成用户要求。节点runtime/context.js维护动作、用户需求及模型输入；同项目、同原稿、同来源的用户要求有界保留最近5条且不超过30000字符，会话另限定同会话；新要求覆盖冲突旧要求，历史要求保持原作用范围，不带无关聊天、助手建议或长期记忆。
 - 有稿后的新任务默认修改最新稿，regenerate明确重新生成，面板生成/重新生成按钮显式传regenerate；按意见修改入口传revise。request_context在任务提交时冻结，各动作和原目标续接沿用；用户补充或改变需求应新建修改/生成任务。审核未通过仍按预算自动修订，无进展或耗尽预算保留最新稿和问题，等待用户。默认规则不重复整体任务，该内容归task.goal。
 - 其他文本模型首轮接收冻结的完整项目业务JSON及target可写路径、单章/分片范围；剧本改编仅接收固定input、任务目标及程序契约，不再重复project、task_basis或文件索引。内部node_states和节点state不进入模型视图；其他节点的快照读取工具使用同一业务视图。模型只提交当前节点创作字段，不提交整项目、稳定ID、状态、版本或文件引用；相关资产定义与分镜局部修改仍受既有程序编译和作用域校验。正文引用通过受控工具完整读取，存储与ID编译由程序处理，修改/审核以最新候选为准。

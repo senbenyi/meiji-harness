@@ -8,7 +8,7 @@ const asset = (id, name) => ({ id, name, description: '固定外观', image_id: 
 function populated(mode = 'reference') {
   const model = empty({ origin_script: '原稿\n原文' });
   const data = model.data;
-  data.script_adaptation.data = {title:'开场',chapters:[{id:'chapter_one',title:'开场',body:'artifacts/script.txt'}]};
+  data.script_adaptation.data = {title:'开场',chapters:[{id:'chapter_one',title:'开场',scenes:[{scene_number:1,location:'营帐',time:'日',interior_exterior:'内景',body:'artifacts/script.txt'}]}]};
   data.asset_preparation.data.characters.push(asset('hero', '主角'));
   data.shot_design.data.push({
     id: 'shot_1', sequence: 1, script_revision: 1, visual_description: '院门前的双人构图',

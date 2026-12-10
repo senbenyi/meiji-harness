@@ -55,7 +55,7 @@ test('当前插件浏览器资源依赖闭合，只公开前端文件；退役�
  }
  for(const name of ['main_agent/tools/production_tools.js','node_box/shared/production/service.js','node_box/shared/agent/agent_tools.js','shared/nodes/node_rule_files.js','node_box/registry.js','node_box/asset_preparation/runtime/executor.js','drama_runtime/drama_document.js'])assert.equal((await fetch(`${origin}/plugins/drama/src/${name}`)).status,404)
  assert.equal((await fetch(`${f.api}/story-outline?session_id=${f.context.sessionId}`,{method:'POST'})).status,410)
- const response=await fetch(`${f.api}/node-rules?session_id=${f.context.sessionId}&node_type=script_adaptation`),rules=await response.json();assert.equal(response.status,200);assert.match(JSON.stringify(rules.book.generate),/分章/);assert.doesNotMatch(JSON.stringify(rules.book.generate),/完整阅读原剧本/);assert.deepEqual(rules.effective,{generate:[],review:[]});assert.equal(rules.bases,undefined)
+ const response=await fetch(`${f.api}/node-rules?session_id=${f.context.sessionId}&node_type=script_adaptation`),rules=await response.json();assert.equal(response.status,200);assert.match(JSON.stringify(rules.book.generate),/分章/);assert.doesNotMatch(JSON.stringify(rules.book.generate),/完整阅读原剧本/);assert.match(JSON.stringify(rules.effective.generate),/分章/);assert.equal(rules.saved,false);assert.equal(rules.bases,undefined)
 })
 
 test('规则接口返回独立待确认分组，运行结构仍从项目Schema派生且保留媒体类型',async t=>{
@@ -63,13 +63,13 @@ test('规则接口返回独立待确认分组，运行结构仍从项目Schema�
  for(const stage of ['script_adaptation','shot_design','video_prompt','asset_preparation','video_render']){
   const response=await fetch(`${f.api}/node-rules?session_id=${f.context.sessionId}&node_type=${stage}`);
   assert.equal(response.status,200);const result=await response.json(),format=expandedNodeFormat(stage);
-  assert.ok(result.book.generate.length);assert.ok(result.book.review.length);assert.equal(result.output_format,undefined);assert.deepEqual(result.effective,{generate:[],review:[]});assert.ok(result.book.generate.every(row=>row.published===null));
+  assert.ok(result.book.generate.length);assert.ok(result.book.review.length);assert.equal(result.output_format,undefined);assert.deepEqual(result.effective.generate.map(r=>r.text),result.book.generate.map(r=>r.text));assert.deepEqual(result.effective.review.map(r=>r.text),result.book.review.map(r=>r.text));assert.ok(result.book.generate.every(row=>row.published?.enabled));
   assert.doesNotMatch(JSON.stringify(format),/"\$ref"|"\$defs"/);
   if(['asset_preparation','video_render'].includes(stage)){
    assert.equal(format.generate.type,stage==='asset_preparation'?'image':'video');assert.equal(format.review.type,'manual');assert.ok(format.generate.saved_product.type);
   }else for(const action of ['generate','revise','review'])assert.deepEqual(format[action].schema,outputContract(stage,{},action));
   if(stage==='script_adaptation'){
-   const full={title:'剧本',chapters:[{title:'章节',body:'连续正文'}]},chapter={title:'章节',body:'连续正文'},review={status:'passed',issues:[],suggestions:[]};
+   const full={title:'剧本',chapters:[{title:'章节',scenes:[{location:'营帐',time:'日',interior_exterior:'内景',body:'连续正文'}]}]},chapter={title:'章节',scenes:[{location:'营帐',time:'日',interior_exterior:'内景',body:'连续正文'}]},review={status:'passed',issues:[],suggestions:[]};
    validateDocumentSchema(format.generate.schema,full);validateDocumentSchema(format.revise.schema,full);validateDocumentSchema(format.chapter.schema,chapter);validateDocumentSchema(format.review.schema,review);
    assert.deepEqual(format.chapter.schema,outputContract(stage,{chapter_id:'selected'},'revise'));
    assert.throws(()=>validateDocumentSchema(format.review.schema,full));assert.throws(()=>validateDocumentSchema(format.generate.schema,review));

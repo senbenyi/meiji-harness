@@ -12,11 +12,11 @@ test('自动修订仍未通过后，新需求修改最新稿；重新生成也�
   for(const tool of message.tool_calls||[]){
    const args=JSON.parse(tool.function.arguments)
    if(tool.function.name==='submit_candidate'){
-    args.output.chapters[0].body=`DRAFT_${++draft}：根据用户需求创作的完整正文。`
+    args.output.chapters[0].scenes[0].body=`DRAFT_${++draft}：根据用户需求创作的完整正文。`
     tool.function.arguments=JSON.stringify(args)
    }
    if(tool.function.name==='submit_review'&&catalog.input.user_requirements.current==='FIRST_REQUIREMENT'){
-    args.output={status:'content_issue',issues:[{location:'chapters[0]',evidence:catalog.input.current_script.chapters[0].body,reason:'冲突动作仍不够清楚',suggestion:'补足冲突动作'}],suggestions:[]}
+    args.output={status:'content_issue',issues:[{location:'chapters[0]',evidence:catalog.input.current_script.chapters[0].scenes[0].body,reason:'冲突动作仍不够清楚',suggestion:'补足冲突动作'}],suggestions:[]}
     tool.function.arguments=JSON.stringify(args)
    }
   }
@@ -27,12 +27,12 @@ test('自动修订仍未通过后，新需求修改最新稿；重新生成也�
  const started=await f.production.run('script_adaptation',{instruction:'FIRST_REQUIREMENT'},{...f.context,requestId:'first-draft'}),failed=await f.production.wait(started.group_id)
  assert.equal(failed.status,'rejected');assert.ok(failed.steps.some(row=>row.kind==='revise'))
  let project=await f.project()
- const saved=(await f.projects.documents.readArtifact(f.context.projectId,project.script_adaptation.data.chapters[0].body)).toString()
+ const saved=(await f.projects.documents.readArtifact(f.context.projectId,project.script_adaptation.data.chapters[0].scenes[0].body)).toString()
  assert.match(saved,/DRAFT_2/)
  const offset=f.calls.length,second=await f.run('script_adaptation',{instruction:'SECOND_REQUIREMENT'})
  assert.equal(second.tasks[0].action,'revise')
  const modified=JSON.parse(f.calls[offset].messages[1].content)
- assert.equal(modified.action,'revise');assert.equal(modified.input.current_script.chapters[0].body,saved)
+ assert.equal(modified.action,'revise');assert.equal(modified.input.current_script.chapters[0].scenes[0].body,saved)
  assert.equal(modified.input.original_material[0].body,'ORIGINAL_SOURCE_TOKEN')
  assert.equal(modified.input.user_requirements.current,'SECOND_REQUIREMENT')
  assert.equal(modified.input.user_requirements.history[0].user_request,'FIRST_REQUIREMENT')
@@ -40,11 +40,11 @@ test('自动修订仍未通过后，新需求修改最新稿；重新生成也�
  assert.equal(modified.input.rules,'1. GEN_RULE_ONLY')
  assert.doesNotMatch(JSON.stringify(modified.input.user_requirements),/DRAFT_|冲突动作/)
  project=await f.project()
- const latest=(await f.projects.documents.readArtifact(f.context.projectId,project.script_adaptation.data.chapters[0].body)).toString(),index=f.calls.length
+ const latest=(await f.projects.documents.readArtifact(f.context.projectId,project.script_adaptation.data.chapters[0].scenes[0].body)).toString(),index=f.calls.length
  const regenerated=await f.run('script_adaptation',{instruction:'THIRD_REQUIREMENT',regenerate:true})
  assert.equal(regenerated.tasks[0].action,'generate')
  const next=JSON.parse(f.calls[index].messages[1].content)
- assert.equal(next.action,'generate');assert.equal(next.input.current_script.chapters[0].body,latest)
+ assert.equal(next.action,'generate');assert.equal(next.input.current_script.chapters[0].scenes[0].body,latest)
  assert.equal(next.input.original_material[0].body,'ORIGINAL_SOURCE_TOKEN')
  assert.deepEqual(next.input.user_requirements.history.map(row=>row.user_request),['FIRST_REQUIREMENT','SECOND_REQUIREMENT'])
  for(const item of f.calls){const cat=JSON.parse(item.messages[1].content);assert.equal(cat.input.rules,cat.action==='review'?'1. REVIEW_RULE_ONLY':'1. GEN_RULE_ONLY')}

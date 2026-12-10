@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {changeRuleBook,effectiveRules,assertRuleBook,ruleDocument} from '../src/drama_runtime/rule_book.js'
-import {defaultRuleBook,freezeRuleSet} from '../src/node_box/shared/agent/rules.js'
+import {defaultRuleBook,freezeRuleSet,frozenRules} from '../src/node_box/shared/agent/rules.js'
 import {freezeTaskBasis} from '../src/node_box/shared/agent/task_basis.js'
 import {fixture,defaultAuthor} from './helpers/production-fixture.js'
 import {confirmedSettings} from './helpers/rule-fixture.js'
@@ -39,14 +39,17 @@ test('整份保存的任一分组无效、并发或所见正文变化时全部�
  assert.throws(()=>changeRuleBook(saved,command),{code:'EDIT_CONFLICT'})
 })
 
-test('各节点默认规则分组按条待确认，既有补充只导入草稿，清空不恢复默认',async()=>{
+test('各节点本地默认规则启动即生效，既有补充只导入草稿，清空不恢复默认',async()=>{
  for(const stage of ['script_adaptation','shot_design','video_prompt','asset_preparation','video_render']){
   const book=await defaultRuleBook(stage,'用户原补充')
   assert.ok(book.generate.length>1);assert.ok(book.review.length>1)
-  assert.ok([...book.generate,...book.review].every(row=>row.published===null))
+  assert.ok([...book.generate.slice(0,-1),...book.review.slice(0,-1)].every(row=>row.published?.enabled))
   assert.equal(book.generate.at(-1).text,'用户原补充');assert.equal(book.review.at(-1).text,'用户原补充')
-  assert.equal(freezeRuleSet({spec:'不能暗中生效'}).action_rules.generate,'')
-  assert.deepEqual(freezeRuleSet({book}).rule_set,{generate:[],review:[]})
+  assert.equal(book.generate.at(-1).published,null);assert.equal(book.review.at(-1).published,null)
+  const unsaved=await frozenRules(stage,{spec:'用户原补充'}),defaults=await frozenRules(stage,{spec:''})
+  assert.equal(unsaved.rule_set.generate.length,book.generate.length-1);assert.doesNotMatch(unsaved.action_rules.generate,/用户原补充/)
+  assert.ok(defaults.action_rules.generate.length>0);assert.ok(defaults.action_rules.review.length>0)
+  assert.deepEqual(freezeRuleSet({book}).rule_set,unsaved.rule_set)
  }
  const settings={spec:'也不能恢复',book:{revision:1,generate:[],review:[]}}
  assert.deepEqual(freezeRuleSet(settings).rule_set,{generate:[],review:[]})
@@ -57,7 +60,8 @@ test('默认规格与既有编号/列表规则分别成条，不把整段列表�
  assert.deepEqual(book.generate.slice(-4).map(r=>r.text),['用户第一条','用户第二条','用户第三条','用户第四条'])
  assert.deepEqual(book.review.slice(-4).map(r=>r.text),book.generate.slice(-4).map(r=>r.text))
  for(const key of ['subject_definitions','summary以','retention_analysis','detailed_description'])assert.ok(book.generate.some(r=>r.text.startsWith(key)))
- assert.ok([...book.generate,...book.review].every(r=>r.published===null))
+ assert.ok([...book.generate,...book.review].filter(r=>r.text.startsWith('用户')).every(r=>r.published===null))
+ assert.ok([...book.generate,...book.review].filter(r=>!r.text.startsWith('用户')).every(r=>r.published?.enabled))
 })
 
 test('保存只是草稿，确认绑定正文版本，编辑生效规则保留旧版直到重新确认',()=>{
@@ -99,11 +103,11 @@ test('空确认、超长正文、重复ID和伪造发布版本被拒绝，不污
 test('规则HTTP需要面板标识，只能按条操作，GET不改写旧数据且并发确认被拒绝',async t=>{
  const f=await fixture(t),url=`${f.api}/production-rules?session_id=${f.context.sessionId}&stage=script_adaptation`
  const original=await f.project(),response=await fetch(url),initial=await response.json();assert.equal(response.status,200)
- assert.deepEqual(await f.project(),original);assert.deepEqual(initial.effective,{generate:[],review:[]})
+ assert.deepEqual(await f.project(),original);assert.equal(initial.effective.generate.length,initial.book.generate.length);assert.equal(initial.effective.review.length,initial.book.review.length)
  const row=initial.book.generate[0],command={group:'generate',action:'confirm',expected_revision:0,...itemCommand(row)}
  assert.equal((await fetch(url,{method:'POST',body:JSON.stringify(command)})).status,403)
  const post=async(input,target=url)=>fetch(target,{method:'POST',headers:{'content-type':'application/json','x-drama-request':'1'},body:JSON.stringify(input)})
- let res=await post(command);assert.equal(res.status,200);const saved=await res.json();assert.equal(saved.effective.generate.length,1);assert.deepEqual(saved.effective.review,[])
+ let res=await post(command);assert.equal(res.status,200);const saved=await res.json();assert.equal(saved.effective.generate.length,initial.book.generate.length);assert.equal(saved.effective.review.length,initial.book.review.length)
  assert.equal((await post(command)).status,409)
  const cross=`${f.api}/production-rules?session_id=${f.context.sessionId}&stage=shot_design`;assert.equal((await post(command,cross)).status,422)
  assert.equal((await f.project()).node_states.shot_design.rules.book,undefined)

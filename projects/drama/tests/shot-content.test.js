@@ -7,7 +7,7 @@ import {fixture} from './helpers/production-fixture.js'
 const empty=()=>({characters:[],clothing:[],props:[],scenes:[],character_looks:[]})
 const content=()=>({scene:'家中',characters:[{name:'武松',look:'家常',opening_state:'站在桌旁'}],props:[{name:'竹筐',holder:'郓哥',opening_state:'背负'}],beats:[{duration_seconds:8,action:'郓哥放下竹筐',camera:'中景',scene_changes:'',effects:'',dialogues:[{speaker:'郓哥',text:'武二哥！',delivery:{emotion:'喜悦',volume:'正常',pace:'自然',breath:'平稳'}}],soundscape:'街头人声',music:''}]})
 const asset=(id,name)=>({id,name,description:'描述',image_ids:[],selected_image_id:null})
-function project(){return {script_adaptation:{data:{title:'完整剧本',chapters:[{id:'chapter_one',title:'开场',body:'artifacts/script.txt'}]},state:{product_revision:1}},asset_library:{
+function project(){return {script_adaptation:{data:{title:'完整剧本',chapters:[{id:'chapter_one',title:'开场',scenes:[{scene_number:1,location:'营帐',time:'日',interior_exterior:'内景',body:'artifacts/script.txt'}]}]},state:{product_revision:1}},asset_library:{
  characters:[{...asset('long_character_1','武松／林峥'),character_plan_id:null,voice_profile:{description:'低沉',revision:1,reference_audio_ref:null}},{...asset('correct_yunge_uuid','郓哥'),character_plan_id:null,voice_profile:{description:'清亮',revision:1,reference_audio_ref:null}}],
  clothing:[],props:[asset('basket','竹筐')],scenes:[{...asset('home','家中'),scene_plan_id:null,layout:'',entrances:'',landmarks:''}],character_looks:[{...asset('home_look','家常'),character_id:'long_character_1',clothing_ids:[],prop_ids:[],hair_and_makeup:'束发'}]},shot_design:{shots:[]},asset_requirements:{items:[]}}}
 

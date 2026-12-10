@@ -54,10 +54,10 @@ test('仅复制src即可从项目Schema派生约束，冻结任务不受后续Sc
  const title=projectDocumentSchema.properties.script_adaptation.properties.data.properties.title;
  title.enum=['仅新任务允许的标题'];
  assert.deepEqual(outputContract('script_adaptation',{}).properties.title.enum,title.enum);
- const original={title:'原任务标题',chapters:[{title:'章',body:'完整正文'}]};
+ const original={title:'原任务标题',chapters:[{title:'章',scenes:[{location:'营帐',time:'日',interior_exterior:'内景',body:'完整正文'}]}]};
  assert.throws(()=>parseCandidate('script_adaptation',{},original));
  parseCandidate('script_adaptation',{},original,'generate',frozen.contracts.generate);
- assert.equal(frozen.action_rules.generate,'');assert.deepEqual(frozen.target.path,['script_adaptation','data']);
+ assert.match(frozen.action_rules.generate,/分章/);assert.deepEqual(frozen.target.path,['script_adaptation','data']);
  console.log('ok');`
  assert.equal(execFileSync(process.execPath,['--input-type=module','-e',code],{cwd:dir,encoding:'utf8'}).trim(),'ok')
 })

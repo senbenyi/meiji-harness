@@ -54,7 +54,7 @@ export class ProjectDocumentStore {
       );
     }
     const script = document.script_adaptation.data;
-    for(const chapter of script.chapters)if(!chapter.title.trim()||!chapter.body.endsWith('.txt')||!(await this.readArtifact(id,chapter.body)).toString().trim())throw new TypeError('章节必须引用真实非空正文文件');
+    for(const chapter of script.chapters)for(const scene of chapter.scenes)if(!chapter.title.trim()||!scene.body.endsWith('.txt')||!(await this.readArtifact(id,scene.body)).toString().trim())throw new TypeError('每场必须引用真实非空正文文件');
     await this.validateImages?.(document);
     const path = join(this.directory(id), "project.json"),
       temp = join(this.directory(id), `.project-${randomUUID()}.tmp`);

@@ -12,6 +12,10 @@ const enumeration = (...values) => ({ type: 'string', enum: values });
 const id = text(1), optionalId = nullable(id), fileRef = text(1), optionalFile = nullable(fileRef);
 const mode = enumeration('text', 'reference', 'first_frame');
 const aspectRatio = enumeration('21:9', '16:9', '4:3', '1:1', '3:4', '9:16');
+// 剧本场次：场次号按章内顺序由程序编号，模型只写地点、时间、内外景与本场正文。
+const sceneFields = { scene_number: integer(1), location: text(1), time: text(1), interior_exterior: enumeration('内景', '外景') };
+const scene = object({ ...sceneFields, scene_number: {...integer(1), readOnly: true}, body: {...fileRef, 'x-content-schema': text(1)} });
+const chapter = object({ id: {...id, readOnly: true}, title: text(1), scenes: {...array(scene), 'x-model': {minItems: 1}} });
 const asset = (temporary = false) => object({ id: temporary ? optionalId : id, name: text(1), description: text(), image_id: optionalId });
 // 草案中的共享引用文件尚未提供，暂沿用现有运行模型的状态及媒体引用字段。
 const imageReference = object({ image_id: id, role: text(1) });
@@ -27,7 +31,7 @@ const stateSchema = (kind) => object({
 });
 const node = (nodeId, kind, data) => {
   const state = stateSchema(kind);
-  if(nodeId==='script_adaptation'){state.properties.chapter_reviews=array(object({id,title:text(1),body:fileRef}));state.required.push('chapter_reviews')}
+  if(nodeId==='script_adaptation'){state.properties.chapter_reviews=array(object({id,title:text(1),scenes:array(object({...sceneFields,body:fileRef}))}));state.required.push('chapter_reviews')}
   return object({
   id: { type: 'string', const: nodeId },
   type: { type: 'string', const: kind === 'program' ? 'program' : 'ai' },
@@ -71,7 +75,7 @@ const delivery = object({
 export const dramaModelSchema = object({
   id, title: text(1), aspect_ratio: aspectRatio, origin_script: text(),
   data: object({
-    script_adaptation: node('script_adaptation', 'text', object({ title: {...text(), 'x-model':{minLength:1}}, chapters: {...array(object({id:{...id,readOnly:true},title:text(1),body:{...fileRef,'x-content-schema':text(1)}})), 'x-model':{minItems:1}} })),
+    script_adaptation: node('script_adaptation', 'text', object({ title: {...text(), 'x-model':{minLength:1}}, chapters: {...array(chapter), 'x-model':{minItems:1}} })),
     shot_design: node('shot_design', 'text', array(object({
       id, sequence: integer(1), script_revision: integer(1), visual_description: text(),
       characters: array(asset(true)), clothes: array(asset(true)), props: array(asset(true)), scene: asset(true), beats: array(beat),

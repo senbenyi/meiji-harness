@@ -14,10 +14,16 @@ export async function defaultRuleBook(stage,legacy=''){
  for(let i=1;i<sections.length;i+=2){const group=sections[i]==='生成规则'?'generate':'review';groups[group]=splitRules(sections[i+1])}
  const result={revision:0,generate:[],review:[]}
  for(const group of ['generate','review']){
-  const texts=[...(stage==='script_adaptation'?[]:[group==='generate'?authorRules:reviewerRules]),...groups[group],...splitRules(legacy||'')]
-  result[group]=texts.map((text,index)=>({id:`default_${stage}_${group}_${index+1}`,revision:1,text,published:null}))
+  // 本地默认规则启动即生效；旧rules.spec补充只导入为未确认草稿。
+  const defaults=[...(stage==='script_adaptation'?[]:[group==='generate'?authorRules:reviewerRules]),...groups[group]],legacyRows=splitRules(legacy||'')
+  result[group]=[...defaults.map((text,index)=>({id:`default_${stage}_${group}_${index+1}`,revision:1,text,published:{revision:1,text,enabled:true,order:index}})),
+   ...legacyRows.map((text,index)=>({id:`default_${stage}_${group}_${defaults.length+index+1}`,revision:1,text,published:null}))]
  }
  return assertRuleBook(result)
+}
+/** 未保存过规则时使用本地默认规则；已保存（含清空）的规则本保持原样。 */
+export async function frozenRules(stage,settings={}){
+ return freezeRuleSet({...settings,book:settings?.book||await defaultRuleBook(stage,settings?.spec)})
 }
 export function freezeRuleSet(settings){
  const book=settings&&typeof settings==='object'?settings.book:undefined

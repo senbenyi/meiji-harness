@@ -28,11 +28,11 @@ export function modelInput({metadata,unit,action,originalScript,relatedFiles,can
  return {
   original_material:originalScript,
   current_script:candidate,
-  related_chapters:material.neighbors?.map(({number,title,body})=>({number,title,body:relatedFiles.find(row=>row.ref===body)?.body||''}))||relatedFiles,
+  related_chapters:material.neighbors?.map(({number,title,scenes})=>({number,title,scenes:scenes.map(scene=>({...scene,body:relatedFiles.find(row=>row.ref===scene.body)?.body||''}))}))||relatedFiles,
   rules,
   user_requirements:{source:request.source||'ui',current:request.user_request||'',context:request.requirements||'',history:request.history||[]},
   review_feedback:issues.length?{issues}:material.review_feedback||null,
-  scope:{target:unit.chapter_id?'chapter':'script',...(unit.chapter_id?{chapter_number:material.chapter_number}:{}),chapter_index:material.chapter_index||[],instruction:material.instruction||''},
+  scope:{target:unit.chapter_id?'chapter':'script',...(unit.chapter_id?{chapter_number:material.chapter_number}:{}),chapter_index:material.chapter_index||[],instruction:action==='review'?(unit.chapter_id?'只审核当前章及其与相邻章的衔接；需要改动其他章时报告upstream_issue。':'审核整稿。'):material.instruction||''},
   operation:action,
  }
 }
@@ -50,7 +50,7 @@ export function modelInstructions({action,language,rules='',limits=null}){
  const budget=action==='review'?null:outputCharacterBudget(limits)
  return [
   `你执行剧本改编/${action}。自然语言使用${language}；用户明确要求保留的标题与对白保留原文。`,
-  'input字段：original_material是原剧本全文；current_script是最新稿，包括尚未通过审核的候选；related_chapters是指定章的相邻章；rules是规则管理中当前动作的冻结规则，业务规则仅使用它；user_requirements来自用户会话或执行意见，current是当前用户原话，context是本次有关会话需求的提取，history是近期用户要求，以当前用户原话为准，新要求与历史冲突时以新要求为准，历史要求仅在原适用范围内保留，不擅自增加要求；review_feedback是审核参考，必须对照最新稿重新核实，不升级为用户要求；scope规定整稿或指定章范围及章节目录，按scope.instruction执行，不越界改写；operation是本次动作。',
+  'input字段：original_material是原剧本全文；current_script是最新稿，包括尚未通过审核的候选；related_chapters是指定章的相邻章；剧本每章由有序scenes组成，每场有scene_number（程序按章内顺序编号，提交时不写）、location地点、time时间、interior_exterior（只写“内景”或“外景”）和body本场正文；rules是规则管理中当前动作的冻结规则，业务规则仅使用它；user_requirements来自用户会话或执行意见，current是当前用户原话，context是本次有关会话需求的提取，history是近期用户要求，以当前用户原话为准，新要求与历史冲突时以新要求为准，历史要求仅在原适用范围内保留，不擅自增加要求；review_feedback是审核参考，必须对照最新稿重新核实，不升级为用户要求；scope规定整稿或指定章范围及章节目录，按scope.instruction执行，不越界改写；operation是本次动作。',
   rules.trim()?'':'input.rules为空：未配置已确认规则，不得自行补充默认业务规则，只按用户要求和本说明执行。',
   actionGuides[action]||actionGuides.generate,
   budget?`所选模型单次输出上限约${limits.maxOutputTokens}token，提交的剧本正文合计控制在约${budget}字以内；原剧本较长时按用户要求精简情节，保证结尾完整，不截断。`:'',

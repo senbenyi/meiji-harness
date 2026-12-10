@@ -51,7 +51,7 @@ export function applyCandidate(next,unit,output,files={}){
 export async function prepareText(projects,project,input){
  if(projectNodeStates(project).script_adaptation.status!=='confirmed'||!project.script_adaptation.data.chapters.length)throw new TypeError('请先确认完整改编剧本')
  if(input.unit_id&&input.unit_id!=='script')throw new TypeError('文字分镜只处理完整剧本，请使用script单元')
- return [{id:uid('unit'),kind:'shots',read_refs:project.script_adaptation.data.chapters.map(ch=>ch.body),material:{script:project.script_adaptation.data,asset_index_ref:'snapshot:/asset_library',instruction:'读取完整改编剧本与已有资产，为全篇生成连续分镜。'}}]
+ return [{id:uid('unit'),kind:'shots',read_refs:project.script_adaptation.data.chapters.flatMap(ch=>ch.scenes.map(sc=>sc.body)),material:{script:project.script_adaptation.data,asset_index_ref:'snapshot:/asset_library',instruction:'读取完整改编剧本与已有资产，为全篇生成连续分镜。'}}]
 }
 export async function currentCandidate(projects,projectId,unit,project){
   const shots=project.shot_design.shots;if(!shots.length)throw new TypeError('全篇尚无可修改分镜')
@@ -67,7 +67,7 @@ export async function prepareUnit(ctx,project,unit){
  const read=async ref=>(await this.projects.documents.readArtifact(project.basic_info.id,ref)).toString()
  ctx.signal.throwIfAborted()
  const current={assets:Object.fromEntries(Object.keys(project.asset_library).map(kind=>[kind,[]])),shots:project.shot_design.shots,requirements:[]}
- const prepared={...unit,context_mode:'complete',read_refs:[],material:{script:{title:script.title,chapters:script.chapters.map(({title,body})=>({title,body}))},asset_library:assetView(project.asset_library),current_shots:candidateView(project,current).shots,instruction:'完整改编剧本正文及已有资产内容已提供。只写分镜内容和人物、造型、场景、道具名称，不生成或复制任何ID、版本号、图片引用或素材需求记录。镜头、节拍、对白和资产标识由程序维护。名称按资料准确填写，同名须用明确完整名称区分；新增资产先在assets给出名称及定义。生成提交全篇完整镜头数组，修订按当前候选shot_number提交局部修改。'}}
+ const prepared={...unit,context_mode:'complete',read_refs:[],material:{script:{title:script.title,chapters:script.chapters.map(({title,scenes})=>({title,scenes}))},asset_library:assetView(project.asset_library),current_shots:candidateView(project,current).shots,instruction:'完整改编剧本正文及已有资产内容已提供。只写分镜内容和人物、造型、场景、道具名称，不生成或复制任何ID、版本号、图片引用或素材需求记录。镜头、节拍、对白和资产标识由程序维护。名称按资料准确填写，同名须用明确完整名称区分；新增资产先在assets给出名称及定义。生成提交全篇完整镜头数组，修订按当前候选shot_number提交局部修改。'}}
  const unitRef=await this.projects.documents.writeArtifact(project.basic_info.id,JSON.stringify(prepared),{extension:'json'})
  return {unit:prepared,unitRef}
 }

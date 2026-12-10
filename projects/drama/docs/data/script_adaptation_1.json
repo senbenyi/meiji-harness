@@ -7,7 +7,15 @@
       {
         "id": "程序维护的稳定章节ID；不随改名和手工排序变化",
         "title": "章节标题",
-        "body": "章节完整正文的不可变TXT引用；顺序以数组为准"
+        "scenes": [
+          {
+            "scene_number": "第几场；程序按章内顺序从1编号，模型不填写",
+            "location": "地点，如武家堂屋",
+            "time": "时间，如日、夜、黄昏、雪夜",
+            "interior_exterior": "内外景，只能是“内景”或“外景”全称",
+            "body": "本场完整正文的不可变TXT引用；场次顺序以数组为准"
+          }
+        ]
       }
     ]
   },
@@ -20,6 +28,6 @@
       "spec": "补充创作规格"
     },
     "checkpoint": "检查点或null",
-    "chapter_reviews": "已通过审核的章节id/title/body引用；仅用于核对审核覆盖"
+    "chapter_reviews": "已通过审核的章节id/title/scenes快照；仅用于核对审核覆盖"
   }
 }

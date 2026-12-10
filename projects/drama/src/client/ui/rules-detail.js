@@ -18,7 +18,7 @@ export function createRulesDetail({title,load,change,onBack}){
  });
  root.append(tabs,panel);
  const button=(label,work,disabled=false)=>{const node=element('button',label);node.type='button';node.disabled=busy||disabled;node.onclick=work;return node};
- const needsSave=()=>data&&(data.saved===false||definitions.some(([key])=>drafts[key]!==null&&drafts[key]!==documentText(data.book[key])||data.book[key].some(row=>row.removed||!row.published?.enabled||row.published.revision!==row.revision)));
+ const needsSave=()=>data&&(definitions.some(([key])=>drafts[key]!==null&&drafts[key]!==documentText(data.book[key])||data.book[key].some(row=>row.removed||!row.published?.enabled||row.published.revision!==row.revision)));
  function accept(result){if(!result?.book||!Array.isArray(result.book.generate)||!Array.isArray(result.book.review))throw new Error('未能读取规则，请重试。');data=result}
  function paint(){
   if(!alive)return;

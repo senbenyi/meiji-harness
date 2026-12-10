@@ -5,9 +5,9 @@ import {call,reply} from './helpers/production-fixture.js'
 import {confirmedSettings} from './helpers/rule-fixture.js'
 import {freezeTaskBasis} from '../src/node_box/shared/agent/task_basis.js'
 
-const candidate={title:'营帐',chapters:[{title:'开场',body:'保留冲突与关系，强化因果。'}]}
+const candidate={title:'营帐',chapters:[{title:'开场',scenes:[{location:'营帐',time:'日',interior_exterior:'内景',body:'保留冲突与关系，强化因果。'}]}]}
 test('剧本全文模式一次提供超过分页限制的原件和候选，不再暴露分页工具',async()=>{
- const body='原稿\r\n对白😀。'.repeat(5000),f=runtime({body}),largeCandidate={title:'完整候选',chapters:[{title:'开场',body:'候选正文。'.repeat(14000)}]}
+ const body='原稿\r\n对白😀。'.repeat(5000),f=runtime({body}),largeCandidate={title:'完整候选',chapters:[{title:'开场',scenes:[{location:'营帐',time:'日',interior_exterior:'内景',body:'候选正文。'.repeat(14000)}]}]}
  f.unit.context_mode='complete'
  f.files.set('artifacts/candidate.json',JSON.stringify(largeCandidate))
  for(const action of ['generate','review','revise']){
@@ -165,7 +165,7 @@ test('故事分段与改编规划均直接读取原件，解析正文不能替�
 })
 
 for(const action of ['generate','review','revise'])test(`故事分段${action}必须完整读原件，解析快照不能替代`,async()=>{
- const f=runtime(),story={title:'营帐',chapters:[{title:'开场',body:'张飞走入营帐，说：“来战！”'}]}
+ const f=runtime(),story={title:'营帐',chapters:[{title:'开场',scenes:[{location:'营帐',time:'日',interior_exterior:'内景',body:'张飞走入营帐，说：“来战！”'}]}]}
  f.snapshot.script_adaptation={state:{opinion:'',rules:{spec:'本短剧规则：保留营帐。'}}}
  f.files.set('artifacts/candidate.json',JSON.stringify(story))
  const options={stage:'script_adaptation',action,...(action==='generate'?{}:{candidateRef:'artifacts/candidate.json'})}
@@ -309,10 +309,10 @@ test('剧本全文模式按所选模型上限提示篇幅、强制提交并按�
  assert.doesNotMatch(reviewed.request.messages[0].content,/字以内/)
 })
 
-test('剧本指定章输入带章序号、目录与越界说明；未配置规则时明确不得自补',async()=>{
+test('剧本指定章输入带章序号、目录与越界说明；规则保存为空时明确不得自补',async()=>{
  const material={chapter_number:2,chapter_index:[{number:1,title:'起'},{number:2,title:'承'}],instruction:'只改当前章，越界报告upstream_issue'}
  const f=runtime({required:false,material});f.unit.context_mode='complete';f.unit.chapter_id='chapter_two'
- f.snapshot.script_adaptation.state.rules={spec:''}
+ f.snapshot.script_adaptation.state.rules={spec:'',book:{revision:1,generate:[],review:[]}}
  const r=await f.turn([],{action:'revise',candidateRef:'artifacts/candidate.json'})
  const catalog=JSON.parse(r.request.messages[1].content)
  assert.deepEqual(catalog.input.scope,{target:'chapter',chapter_number:2,chapter_index:material.chapter_index,instruction:material.instruction})
@@ -335,6 +335,18 @@ test('输入超过所选模型可用上限时调用前停止，输出超过单�
  await assert.rejects(modelTurn({ctx:f.ctx,projects:{documents:{readArtifact:async(_i,ref)=>f.files.get(ref),writeArtifact:async()=>'artifacts/x.json'},records:{http:{record:async()=>{}}}},models:limited('qwen3.5:27b'),unit:f.unit,unitRef:'artifacts/unit.json',snapshot:f.snapshot,snapshotRef:'artifacts/snapshot.json',stage:'script_adaptation',action:'generate',validate:async()=>{},client:{turn:async()=>{called=true}}}),{code:'MODEL_INPUT_LIMIT'})
  assert.equal(called,false)
  const g=runtime({required:false});g.unit.context_mode='complete'
- const huge={title:'长稿',chapters:[{title:'一',body:'字'.repeat(70000)}]}
+ const huge={title:'长稿',chapters:[{title:'一',scenes:[{location:'营帐',time:'日',interior_exterior:'内景',body:'字'.repeat(70000)}]}]}
  await assert.rejects(g.turn([call('submit_candidate',{output:huge})],{models:limited('qwen3.5:27b')}),{code:'MODEL_OUTPUT_LIMIT',message:/单次输出上限65536token/})
+})
+
+test('从未保存规则的短剧直接使用本地默认规则',async()=>{
+ const f=runtime({required:false});f.unit.context_mode='complete'
+ f.snapshot.script_adaptation.state.rules={spec:''}
+ const r=await f.turn([call('submit_candidate',{output:candidate})])
+ const catalog=JSON.parse(r.request.messages[1].content)
+ assert.match(catalog.input.rules,/分章/);assert.doesNotMatch(r.request.messages[0].content,/未配置已确认规则/)
+ const reviewed=await f.turn([call('submit_review',{output:{status:'passed',issues:[],suggestions:[]}})],{action:'review',candidateRef:'artifacts/candidate.json'})
+ const review=JSON.parse(reviewed.request.messages[1].content)
+ assert.match(review.input.rules,/分章是否过碎/);assert.equal(review.input.scope.instruction,'审核整稿。')
+ assert.match(review.target.program_fields,/只提交output_contract规定的审核报告/)
 })

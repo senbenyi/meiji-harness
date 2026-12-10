@@ -8,12 +8,12 @@ import {outputContract,parseCandidate} from '../src/node_box/shared/agent/contra
 test('分镜单元冻结完整资料和图片引用，下一单元看到新资产，历史输入不变',async()=>{
  const files=new Map([['artifacts/body.txt','本段完整定稿正文。'],['artifacts/continuity.txt','本段结尾持物与人物位置。']]),reads=[]
  const projects={documents:{readArtifact:async(id,ref)=>{reads.push(ref);return Buffer.from(files.get(ref))},writeArtifact:async(id,body)=>{const ref=`artifacts/unit_${files.size}.json`;files.set(ref,body);return ref}}}
- const ctx={signal:new AbortController().signal},project={basic_info:{id:'p_one'},shot_design:{shots:[]},script_adaptation:{state:{product_revision:1},data:{title:'完整剧本',chapters:[{id:'chapter_one',title:'开场',body:'artifacts/body.txt'}]}},asset_library:{characters:[{id:'char_1',name:'人物',description:'稳定特征',image_ids:['img_existing'],selected_image_id:'img_existing',voice_profile:{description:'低沉'}}],character_looks:[],scenes:[],clothing:[],props:[]}}
+ const ctx={signal:new AbortController().signal},project={basic_info:{id:'p_one'},shot_design:{shots:[]},script_adaptation:{state:{product_revision:1},data:{title:'完整剧本',chapters:[{id:'chapter_one',title:'开场',scenes:[{scene_number:1,location:'营帐',time:'日',interior_exterior:'内景',body:'artifacts/body.txt'}]}]}},asset_library:{characters:[{id:'char_1',name:'人物',description:'稳定特征',image_ids:['img_existing'],selected_image_id:'img_existing',voice_profile:{description:'低沉'}}],character_looks:[],scenes:[],clothing:[],props:[]}}
  const unit={id:'unit_1',kind:'shots',segment_id:'seg_1',read_refs:['artifacts/body.txt'],material:{asset_index_ref:'snapshot:/asset_library'}}
  const before=structuredClone({project,unit}),first=await prepareUnit.call({projects},ctx,project,unit)
  assert.deepEqual({project,unit},before);assert.deepEqual(reads,['artifacts/body.txt'])
  assert.equal(first.unit.context_mode,'complete');assert.deepEqual(first.unit.read_refs,[])
- assert.equal(first.unit.material.script.chapters[0].body,'本段完整定稿正文。');assert.equal(first.unit.material.script.continuity,undefined)
+ assert.equal(first.unit.material.script.chapters[0].scenes[0].body,'本段完整定稿正文。');assert.equal(first.unit.material.script.continuity,undefined)
  assert.deepEqual(first.unit.material.asset_library.characters,[{name:'人物',description:'稳定特征',voice_description:'低沉'}]);assert.equal(first.unit.material.script.title,project.script_adaptation.data.title)
  assert.equal(first.unit.material.asset_index_ref,undefined)
  assert.equal(first.unit.material.shot_index,undefined)
@@ -138,7 +138,7 @@ test('真实分镜执行每段首轮一次提供全部资料，后段复用前�
  for(const c of calls){
   const catalog=JSON.parse(c.messages[1].content)
   assert.equal(c.messages.length,2);assert.equal(catalog.unit_material_included,true)
-  assert.equal(catalog.unit.material.script.chapters[0].body,'第一场 营帐 内 日\n张飞走进营帐，直视对方，说：“来战！”\n对方握紧兵器，张飞停步。\n（完）')
+  assert.equal(catalog.unit.material.script.chapters[0].scenes[0].body,'张飞走进营帐，直视对方，说：“来战！”\n对方握紧兵器，张飞停步。\n（完）')
   assert.equal(catalog.unit.material.script.title,'营帐对峙');assert.equal(catalog.unit.material.script_adaptation,undefined)
   if(c.action!=='generate'){assert.equal(catalog.candidate_included,true);assert.ok(catalog.candidate.shots.length)}
  }

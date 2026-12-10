@@ -55,7 +55,7 @@ export function targetScope(stage,unit={},action='generate',definition=modelTarg
   const {path,related,chapter,unitKey,media}=definition
   return {node:stage,path:'/'+path.join('/'),write_paths:action==='review'||media?[]:['/'+path.join('/'),...Object.values(related||{}).map(parts=>'/'+parts.join('/'))],
     ...(unit.chapter_id?{chapter_id:unit.chapter_id,field:chapter}:{}),...(unitKey?{[unitKey]:unit[unitKey]}:{}),
-    mode:action==='review'?'review':media?'media':'node_data',program_fields:'稳定ID、状态、版本、审核记录和文件引用由程序维护；仅提交当前output_contract中的创作字段。'}
+    mode:action==='review'?'review':media?'media':'node_data',program_fields:action==='review'?'稳定ID、状态、版本、审核记录和文件引用由程序维护；审核只提交output_contract规定的审核报告，不改写产物。':'稳定ID、状态、版本、审核记录和文件引用由程序维护；仅提交当前output_contract中的创作字段。'}
 }
 export function projectBusinessView(snapshot){
   const project=structuredClone(snapshot)

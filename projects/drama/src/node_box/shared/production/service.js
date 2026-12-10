@@ -8,7 +8,7 @@ import {projectStages,stageProduct} from '../../../shared/production/production_
 import {ImageStore} from '../../../library/image_store.js'
 import {createProductionExecutors} from './executor_registry.js'
 import {readJSON} from './execution_support.js'
-import {defaultRuleBook,freezeRuleSet,textStages} from '../agent/rules.js'
+import {defaultRuleBook,freezeRuleSet,frozenRules,textStages} from '../agent/rules.js'
 import {freezeTaskBasis} from '../agent/task_basis.js'
 import {requestIdentity} from '../../../drama_runtime/request-identity.js'
 const terminal=status=>!['queued','running'].includes(status)
@@ -72,7 +72,7 @@ export class ProductionService {
         metadata.resume_completed={};for(const step of previous.steps)if(step.result?.accepted_ref&&step.result?.unit_id)metadata.resume_completed[step.result.unit_id]={unit_id:step.result.unit_id,unit_ref:step.result.unit_ref,accepted_ref:step.result.accepted_ref}
         if(checkpoint?.task_id===task.id){if(checkpoint.product_revision!==projectNodeStates(project)[stage].product_revision)throw new TypeError('检查点之后产物已变化，请重新执行');if(checkpoint.state==='reviewed')metadata.resume_completed[checkpoint.unit_id]={unit_id:checkpoint.unit_id,unit_ref:checkpoint.unit_ref,accepted_ref:checkpoint.candidate_ref};else metadata.resume_candidates[checkpoint.unit_id]={candidate_ref:checkpoint.candidate_ref,issues:metadata.resume_candidates[checkpoint.unit_id]?.issues||[]}}
       }
-      if(projectNodeStates(project)[stage].rules&&!metadata.rule_snapshot_ref)metadata.rule_snapshot_ref=await projects.documents.writeArtifact(id,JSON.stringify(textStages.includes(stage)?await freezeTaskBasis(stage,projectNodeStates(project)[stage].rules,this.textBudget):freezeRuleSet(projectNodeStates(project)[stage].rules)),{extension:'json'})
+      if(projectNodeStates(project)[stage].rules&&!metadata.rule_snapshot_ref)metadata.rule_snapshot_ref=await projects.documents.writeArtifact(id,JSON.stringify(textStages.includes(stage)?await freezeTaskBasis(stage,projectNodeStates(project)[stage].rules,this.textBudget):await frozenRules(stage,projectNodeStates(project)[stage].rules)),{extension:'json'})
       if(stage!=='script_adaptation'&&!metadata.memory_snapshot_ref)metadata.memory_snapshot_ref=await projects.documents.writeArtifact(id,JSON.stringify(await projects.memories.capture({sessionId,projectId:id},stage)),{extension:'json'})
       metadata.snapshot_ref=await projects.documents.writeArtifact(id,JSON.stringify(project),{extension:'json'})
       projects.records.tasks.submit(projects.records.scope,{group:{id:groupId,name:projectStages.find(s=>s.id===stage).title,source,metadata:{project_id:id,notify_main:source==='ui'}},tasks:[{node_type:stage,action:options.resume_of?'continue':metadata.operation||(options.revise?'revise':'generate'),name:projectStages.find(s=>s.id===stage).title,metadata}]})

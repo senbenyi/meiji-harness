@@ -698,7 +698,7 @@ export function editProjectProduct(
   } else if (['script_adaptation'].includes(stageId)) {
     next[stageId].data = structuredClone(value);
     next[stageId].state.checkpoint = null;
-    next[stageId].state.chapter_reviews=current.chapter_reviews.filter(review=>value.chapters.some(ch=>ch.id===review.id&&ch.title===review.title&&ch.body===review.body));
+    next[stageId].state.chapter_reviews=current.chapter_reviews.filter(review=>value.chapters.some(ch=>ch.id===review.id&&ch.title===review.title&&JSON.stringify(ch.scenes)===JSON.stringify(review.scenes)));
   } else next[stage.field] = structuredClone(value);
   next.document_revision++;
   projectNodeStates(next)[stageId] = {

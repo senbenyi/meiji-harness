@@ -104,11 +104,14 @@ test('整份保存直接生效，修改与清空无需逐条确认，保持安�
  type(root.querySelector('textarea'),'1. 人工新规则');click('保存规则');await tick();assert.equal(effectiveRules(book,'generate')[0].text,'人工新规则');assert.equal(effectiveRules(book,'review')[0].text,'审核独立');
 });
 
-test('首次可直接保存简明默认规则，无须先编辑或逐条确认',async t=>{
+test('默认规则无须保存即生效，未编辑时保存不可点，编辑后可整份保存',async t=>{
  const {root}=fixture(t);let book=await defaultRuleBook('script_adaptation'),calls=0;
  const view=createRulesDetail({title:'规则管理',load:async()=>({book,saved:false}),change:async command=>{calls++;book=changeRuleBook(book,command);return {book,saved:true}},onBack:()=>{}});root.append(view.element);t.after(()=>view.dispose());await tick();
  assert.ok(root.querySelector('textarea').value.length<800);assert.doesNotMatch(root.querySelector('textarea').value,/冻结|upstream_issue|output_contract/);
- const save=[...root.querySelectorAll('button')].find(b=>b.textContent==='保存规则');assert.equal(save.disabled,false);save.click();await tick();
+ assert.equal(effectiveRules(book,'generate').length,book.generate.length);
+ let save=[...root.querySelectorAll('button')].find(b=>b.textContent==='保存规则');assert.equal(save.disabled,true);
+ const input=root.querySelector('textarea');input.value=input.value+'\n\n'+(book.generate.length+1)+'. 新增规则';input.dispatchEvent(new root.ownerDocument.defaultView.Event('input'));
+ save=[...root.querySelectorAll('button')].find(b=>b.textContent==='保存规则');assert.equal(save.disabled,false);save.click();await tick();
  assert.equal(calls,1);assert.equal(effectiveRules(book,'generate').length,book.generate.length);assert.equal(effectiveRules(book,'review').length,book.review.length);assert.equal(root.querySelector('article'),null);
 });
 
@@ -279,31 +282,36 @@ test('分片编排展示程序执行按钮，隐藏AI规则和修订，保留人
 
 test('故事定稿卡直接展示分页后的完整正文与换行，隐藏路径并可编辑保存',async t=>{
  const {root}=fixture(t),p=createProjectDocument({id:'p_story',name:'正文展示'}),text='甲：出发。\n'+ '完整剧情。'.repeat(4000)+'\n<script>仅作为剧本文字</script>\n故事结束。',requests=[]
- p.script_adaptation.data={title:'完整剧本',chapters:[{id:'chapter_one',title:'开场',body:'artifacts/story.txt'}]}
+ p.script_adaptation.data={title:'完整剧本',chapters:[{id:'chapter_one',title:'开场',scenes:[{scene_number:1,location:'营帐',time:'日',interior_exterior:'内景',body:'artifacts/story.txt'}]}]}
  let command
  const request=async path=>{const url=new URL(path,'http://test/');requests.push(url);const start=Number(url.searchParams.get('start')),end=Number(url.searchParams.get('end'));return {body:text.slice(start,end),characters:text.length,end:Math.min(end,text.length)}}
  const view=createProjectDocumentView(root,{project:p,state:{documentStage:'script_adaptation'},request,save:async value=>{command=value;return p}});t.after(()=>view.dispose())
  await tick();assert.equal(root.querySelector('.production-section .production-text').textContent,text);assert.equal(requests.length,2)
  assert.doesNotMatch(root.textContent,/artifacts\/|body|continuity_ref/);assert.equal(root.querySelector('.production-section script'),null)
  const before=requests.length;view.update(p);await tick();assert.equal(requests.length,before,'相同不可变正文不重复请求')
- const edit=[...root.querySelectorAll('button')].find(b=>b.textContent==='编辑本章正文');edit.click();await tick();assert.equal(root.querySelector('dialog textarea').value,text)
+ assert.equal(root.querySelector('.production-scene-title').textContent,'第1场');assert.equal(root.querySelector('.production-scene-fields').textContent,'地点：营帐　时间：日　内外景：内景');assert.doesNotMatch(root.textContent,/第几场/)
+ const edit=[...root.querySelectorAll('button')].find(b=>b.textContent==='编辑本场正文');edit.click();await tick();assert.equal(root.querySelector('dialog textarea').value,text)
  root.querySelector('dialog textarea').value='修改后的完整正文';await [...root.querySelectorAll('dialog button')].find(b=>b.textContent==='保存').onclick()
  assert.equal(command.kind,'artifact_text');assert.equal(command.ref,'artifacts/story.txt');assert.equal(command.value,'修改后的完整正文')
+ await tick();[...root.querySelectorAll('button')].find(b=>b.textContent==='修改场景信息').click();await tick()
+ const select=root.querySelector('dialog select');assert.deepEqual([...select.options].map(o=>o.value),['内景','外景']);select.value='外景'
+ await [...root.querySelectorAll('dialog button')].find(b=>b.textContent==='保存').onclick()
+ assert.equal(command.kind,'product');assert.deepEqual(command.value.chapters[0].scenes[0],{scene_number:1,location:'营帐',time:'日',interior_exterior:'外景',body:'artifacts/story.txt'})
 })
 
 test('故事正文更新引用后显示新文字，迟到的旧请求不覆盖当前卡片',async t=>{
  const {root}=fixture(t),p=createProjectDocument({id:'p_story',name:'实时更新'})
- p.script_adaptation.data={title:'完整剧本',chapters:[{id:'chapter_one',title:'开场',body:'artifacts/old.txt'}]}
+ p.script_adaptation.data={title:'完整剧本',chapters:[{id:'chapter_one',title:'开场',scenes:[{scene_number:1,location:'营帐',time:'日',interior_exterior:'内景',body:'artifacts/old.txt'}]}]}
  let oldResponse
  const request=async path=>new URL(path,'http://test/').searchParams.get('ref')==='artifacts/old.txt'?await new Promise(resolve=>{oldResponse=resolve}):{body:'新改编正文\n新结局',characters:10}
  const view=createProjectDocumentView(root,{project:p,state:{documentStage:'script_adaptation'},request});t.after(()=>view.dispose())
- const next=structuredClone(p);next.script_adaptation.data.chapters[0].body='artifacts/new.txt';view.update(next);await tick();assert.match(root.textContent,/新改编正文\n新结局/)
+ const next=structuredClone(p);next.script_adaptation.data.chapters[0].scenes[0].body='artifacts/new.txt';view.update(next);await tick();assert.match(root.textContent,/新改编正文\n新结局/)
  oldResponse({body:'旧正文',characters:3});await tick();assert.doesNotMatch(root.textContent,/旧正文/);assert.match(root.textContent,/新结局/)
 })
 
 test('故事正文读取失败可直接重试，不暴露底层路径',async t=>{
  const {root}=fixture(t),p=createProjectDocument({id:'p_story',name:'失败重试'});let attempts=0
- p.script_adaptation.data={title:'完整剧本',chapters:[{id:'chapter_one',title:'开场',body:'artifacts/story.txt'}]}
+ p.script_adaptation.data={title:'完整剧本',chapters:[{id:'chapter_one',title:'开场',scenes:[{scene_number:1,location:'营帐',time:'日',interior_exterior:'内景',body:'artifacts/story.txt'}]}]}
  const view=createProjectDocumentView(root,{project:p,state:{documentStage:'script_adaptation'},request:async()=>{if(!attempts++)throw new Error('ENOENT /private/storage/artifacts/story.txt');return {body:'重试取得的完整正文',characters:10}}});t.after(()=>view.dispose())
  await tick();assert.match(root.textContent,/正文加载失败/);assert.doesNotMatch(root.textContent,/private\/|artifacts\//)
  const retry=[...root.querySelectorAll('button')].find(b=>b.textContent==='重试加载正文');await retry.onclick();assert.match(root.textContent,/重试取得的完整正文/);assert.doesNotMatch(root.textContent,/正文加载失败/)
@@ -311,7 +319,7 @@ test('故事正文读取失败可直接重试，不暴露底层路径',async t=>
 
 function shotListProject(){
  const p=createProjectDocument({id:'p_shot_list',name:'分镜列表'})
- p.script_adaptation.data={title:'准备出发与平原集结',chapters:[{id:'chapter_one',title:'开场',body:'artifacts/script.txt'}]}
+ p.script_adaptation.data={title:'准备出发与平原集结',chapters:[{id:'chapter_one',title:'开场',scenes:[{scene_number:1,location:'营帐',time:'日',interior_exterior:'内景',body:'artifacts/script.txt'}]}]}
  const asset=(id,name)=>({id,name,description:'用于故事的稳定定义',image_ids:[],selected_image_id:null})
  p.asset_library.characters=[{...asset('character_private','巴比堪'),character_plan_id:null,voice_profile:{description:'低沉',reference_audio_ref:null,revision:0}}]
  p.asset_library.scenes=[{...asset('scene_private_one','炮旁准备区'),scene_plan_id:null,layout:'开阔',entrances:'栅门',landmarks:'炮口'},{...asset('scene_private_two','发射地平原与临时观礼城'),scene_plan_id:null,layout:'平原',entrances:'道路',landmarks:'观礼台'}]

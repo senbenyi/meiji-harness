@@ -34,7 +34,7 @@ test('原稿人工修改创建新版本，旧来源文件及引用保持不变',
 
 test('完整剧本持久保存与重读，拒绝过期版本',async t=>{
  const {store}=await fixture(t),p=await store.create({name:'编辑'}),id=p.basic_info.id
- const next=await store.saveProduct(id,'script_adaptation',{title:'新剧本',chapters:[{id:'chapter_one',title:'开场',body:{$text:'内景 日。甲走进来。'}}]},{expectedRevision:0})
+ const next=await store.saveProduct(id,'script_adaptation',{title:'新剧本',chapters:[{id:'chapter_one',title:'开场',scenes:[{scene_number:1,location:'营帐',time:'日',interior_exterior:'内景',body:{$text:'甲走进来。'}}]}]},{expectedRevision:0})
  assert.deepEqual((await store.read(id)).script_adaptation.data,next.script_adaptation.data)
  assert.equal(next.script_adaptation.state.status,'draft');assert.equal(next.script_adaptation.state.product_revision,1)
  await assert.rejects(store.saveProduct(id,'script_adaptation',{...next.script_adaptation.data,title:'迟到标题'},{expectedRevision:0}),{code:'EDIT_CONFLICT'})
@@ -42,7 +42,7 @@ test('完整剧本持久保存与重读，拒绝过期版本',async t=>{
 
 test('并发编辑同一完整剧本只有一个版本成功',async t=>{
  const {store}=await fixture(t),p=await store.create({name:'并发'})
- const results=await Promise.allSettled(['甲','乙'].map(title=>store.saveProduct(p.basic_info.id,'script_adaptation',{title,chapters:[{id:'chapter_one',title:'开场',body:{$text:'完整剧本'}}]},{expectedRevision:0})))
+ const results=await Promise.allSettled(['甲','乙'].map(title=>store.saveProduct(p.basic_info.id,'script_adaptation',{title,chapters:[{id:'chapter_one',title:'开场',scenes:[{scene_number:1,location:'营帐',time:'日',interior_exterior:'内景',body:{$text:'完整剧本'}}]}]},{expectedRevision:0})))
  assert.equal(results.filter(row=>row.status==='fulfilled').length,1);assert.equal(results.find(row=>row.status==='rejected').reason.code,'EDIT_CONFLICT')
 })
 

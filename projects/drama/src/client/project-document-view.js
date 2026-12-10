@@ -64,7 +64,7 @@ export function createProjectDocumentView(root,{project:initial,executionStates:
   const owned=projectDialog(root,async fields=>{await commit({kind:'basic_info',value:{...fields.basic_info,output_language:snapshot.basic_info.output_language},...(fields.source?{source:fields.source}:{}),expected_revision:revision});if(alive&&dialog===owned){owned.close();paint()}},{project:snapshot,maxScriptBytes:24*1024*1024,...scriptLibrary})
   dialog=owned;owned.addEventListener('close',()=>{if(dialog===owned)dialog=null},{once:true})
  }
- const fieldNames={social_role:'团队身份与职能',motivation:'人物动机',relationships:'人物关系',body:'正文',name:'名称',title:'标题',summary:'摘要',description:'描述',arc:'人物变化',function:'叙事作用',instruction:'改编指引',layout:'固定布局',entrances:'出入口',landmarks:'固定地标',hair_and_makeup:'发型与妆容',start:'原文起点（字符）',end:'原文终点（不含）',action:'动作',camera:'摄影',scene_changes:'场景变化',effects:'特效',text:'对白原文',emotion:'情绪',volume:'音量',pace:'语速',breath:'气息',soundscape:'环境声',music:'配乐',duration_seconds:'时长（秒）',in_seconds:'入点（秒）',out_seconds:'出点（秒）',position_seconds:'时间线位置（秒）',fade_seconds:'淡入淡出时长（秒）',width:'输出宽度',height:'输出高度',fps:'每秒帧数',subtitle_mode:'字幕模式',normalize_audio:'统一响度'}
+ const fieldNames={location:'地点',time:'时间',interior_exterior:'内外景',social_role:'团队身份与职能',motivation:'人物动机',relationships:'人物关系',body:'正文',name:'名称',title:'标题',summary:'摘要',description:'描述',arc:'人物变化',function:'叙事作用',instruction:'改编指引',layout:'固定布局',entrances:'出入口',landmarks:'固定地标',hair_and_makeup:'发型与妆容',start:'原文起点（字符）',end:'原文终点（不含）',action:'动作',camera:'摄影',scene_changes:'场景变化',effects:'特效',text:'对白原文',emotion:'情绪',volume:'音量',pace:'语速',breath:'气息',soundscape:'环境声',music:'配乐',duration_seconds:'时长（秒）',in_seconds:'入点（秒）',out_seconds:'出点（秒）',position_seconds:'时间线位置（秒）',fade_seconds:'淡入淡出时长（秒）',width:'输出宽度',height:'输出高度',fps:'每秒帧数',subtitle_mode:'字幕模式',normalize_audio:'统一响度'}
  const openFields=(title,values,makeCommand,choices={})=>{
   close();dialog=element('dialog','','production-editor');dialog.setAttribute('aria-label',title);const owned=dialog;owned.addEventListener('close',()=>{owned.remove();if(dialog===owned)dialog=null},{once:true});const form=element('div','','production-field-form'),inputs={},failure=element('p','','error')
   dialog.append(element('h3',title))
@@ -156,13 +156,20 @@ export function createProjectDocumentView(root,{project:initial,executionStates:
     const download=element('a','下载完整剧本 TXT');download.href='/api/drama/production-script?'+new URLSearchParams({session_id:sessionId||''});download.download=product.title+'.txt';section.append(download)
     section.append(button('修改剧本标题',()=>openFields('修改剧本标题',{title:product.title},value=>({kind:'product',stage:stage.id,value:{...product,...value},expected_revision:node.product_revision}))),button('审核完整剧本',()=>run(stage.id,{review:true})))
     product.chapters.forEach((chapter,index)=>{
-     const card=element('article','','production-card');card.dataset.chapterId=chapter.id;card.append(element('h4',`第${index+1}章 ${chapter.title}`));showStoryBody(card,chapter.body)
-     card.append(button('编辑本章正文',()=>openFile(chapter.body,stage.id)),button('修改章节标题',()=>openFields('修改章节标题',{title:chapter.title},value=>({kind:'product',stage:stage.id,value:{...product,chapters:product.chapters.map(ch=>ch.id===chapter.id?{...ch,...value}:ch)},expected_revision:node.product_revision}))),button('按意见修改本章',()=>run(stage.id,{revise:true,unit_id:chapter.id})))
+     const card=element('article','','production-card');card.dataset.chapterId=chapter.id;card.append(element('h4',`第${index+1}章 ${chapter.title}`))
+     const updateScene=(sceneIndex,value)=>({kind:'product',stage:stage.id,value:{...product,chapters:product.chapters.map(ch=>ch.id===chapter.id?{...ch,scenes:ch.scenes.map((sc,i)=>i===sceneIndex?{...sc,...value}:sc)}:ch)},expected_revision:node.product_revision})
+     chapter.scenes.forEach((scene,sceneIndex)=>{
+      const block=element('section','','production-scene');block.dataset.sceneNumber=scene.scene_number
+      block.append(element('h5',`第${scene.scene_number}场`,'production-scene-title'),element('p',`地点：${scene.location}　时间：${scene.time}　内外景：${scene.interior_exterior}`,'production-scene-fields'));showStoryBody(block,scene.body)
+      block.append(button('编辑本场正文',()=>openFile(scene.body,stage.id)),button('修改场景信息',()=>openFields(`修改第${scene.scene_number}场场景信息`,{location:scene.location,time:scene.time,interior_exterior:scene.interior_exterior},value=>updateScene(sceneIndex,value),{interior_exterior:[{label:'内景',value:'内景'},{label:'外景',value:'外景'}]})))
+      card.append(block)
+     })
+     card.append(button('修改章节标题',()=>openFields('修改章节标题',{title:chapter.title},value=>({kind:'product',stage:stage.id,value:{...product,chapters:product.chapters.map(ch=>ch.id===chapter.id?{...ch,...value}:ch)},expected_revision:node.product_revision}))),button('按意见修改本章',()=>run(stage.id,{revise:true,unit_id:chapter.id})))
      section.append(card)
     })
    }else{
     section.append(element('p','导入原剧本并填写改编要求，生成一部明确分章节的完整新剧本。','production-empty'))
-    section.append(button('人工创建剧本',()=>openFields('创建章节剧本',{title:project.basic_info.name,章节标题:'第一章',body:''},value=>({kind:'product',stage:stage.id,value:{title:value.title,chapters:[{id:'chapter_'+crypto.randomUUID(),title:value.章节标题,body:{$text:value.body,$format:'txt'}}]},expected_revision:node.product_revision}))))
+    section.append(button('人工创建剧本',()=>openFields('创建章节剧本',{title:project.basic_info.name,章节标题:'第一章',地点:'',时间:'日',内外景:'内景',body:''},value=>({kind:'product',stage:stage.id,value:{title:value.title,chapters:[{id:'chapter_'+crypto.randomUUID(),title:value.章节标题,scenes:[{scene_number:1,location:value.地点,time:value.时间,interior_exterior:value.内外景,body:{$text:value.body,$format:'txt'}}]}]},expected_revision:node.product_revision}),{内外景:[{label:'内景',value:'内景'},{label:'外景',value:'外景'}]})))
    }
   }
   if(stage.id==='project'&&rows.length)section.append(element('h4','原稿文件','production-source-heading'))
