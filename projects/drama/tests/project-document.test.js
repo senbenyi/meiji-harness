@@ -9,11 +9,11 @@ const empty=()=>createProjectDocument({id:'p_001',name:'完整制作短剧'})
 function populated(){
  const p=empty()
  p.source={current_revision_id:'src_001',revisions:[{id:'src_001',file_ref:'sources/src_001.txt',original_name:'原稿.txt',character_count:100}]}
- p.source_analysis={source_revision_id:'src_001',chapters:[{id:'chapter_001',sequence:1,title:'第一章',summary:'原著事实',body:'x'.repeat(100)}],coverage_ref:null}
- p.script_adaptation.data={title:'对峙',chapters:[{id:'chapter_one',title:'开场',scenes:[{scene_number:1,location:'营帐',time:'日',interior_exterior:'内景',body:'artifacts/script.txt'}]}]}
+ p.source_analysis={source_revision_id:'src_001',chapters:[{id:'episode_001',sequence:1,title:'第一集',summary:'原著事实',body:'x'.repeat(100)}],coverage_ref:null}
+ p.script_adaptation.data={title:'对峙',episodes:[{id:'episode_one',title:'开场',scenes:[{scene_number:1,location:'营帐',time:'日',interior_exterior:'内景',estimated_seconds:60,body:'artifacts/script.txt'}]}]}
  const asset=(id,name,image)=>({id,name,description:name,image_ids:[image],selected_image_id:image})
  p.asset_library={characters:[{...asset('char_001','张飞','img_face'),voice_profile:{description:'低沉浑厚',reference_audio_ref:null,revision:1}}],clothing:[{...asset('clothing_001','战袍','img_clothing'),group_key:''}],props:[asset('prop_001','蛇矛','img_prop')],scenes:[{...asset('scene_001','战场','img_scene'),layout:'开阔',entrances:'东侧入口',landmarks:'大旗'}],character_looks:[{...asset('look_001','持矛造型','img_look'),character_id:'char_001',clothing_ids:['clothing_001'],prop_ids:['prop_001'],hair_and_makeup:'束发'}]}
- p.shot_design={shots:[{id:'shot_001',sequence:1,revision:1,script_revision:1,scene_id:'scene_001',characters:[{character_id:'char_001',look_id:'look_001',opening_state:'站立'}],props:[{prop_id:'prop_001',holder_character_id:'char_001',opening_state:'右手持矛'}],reference_images:[{image_id:'img_look',role:'人物定妆'},{image_id:'img_scene',role:'场景布局'}],beats:[{id:'beat_001',duration_seconds:5,action:'举矛',camera:'固定全景',scene_changes:'',effects:'',dialogues:[{id:'dialogue_001',speaker_id:'char_001',text:'来战！',delivery:{emotion:'愤怒',volume:'高',pace:'短促',breath:'有力'}}],soundscape:'风声',music:''}]}]}
+ p.shot_design={shots:[{id:'shot_001',episode_id:'episode_one',sequence:1,revision:1,script_revision:1,scene_id:'scene_001',area:'',background:'',lighting:'',camera_side:'',extras:'',characters:[{character_id:'char_001',look_id:'look_001',presence:'on_screen',position:'',facing:'',opening_state:'站立',ending_state:''}],props:[{prop_id:'prop_001',holder_character_id:'char_001',opening_state:'右手持矛'}],reference_images:[{image_id:'img_look',role:'人物定妆'},{image_id:'img_scene',role:'场景布局'}],beats:[{id:'beat_001',duration_seconds:5,action:'举矛',shot_size:'',camera:'固定全景',camera_movement:'',composition:'',scene_changes:'',effects:'',dialogues:[{id:'dialogue_001',speaker_id:'char_001',text:'来战！',delivery:{emotion:'愤怒',volume:'高',pace:'短促',breath:'有力'}}],soundscape:'风声',music:''}]}]}
  p.clip_arrangement={clips:[{id:'clip_001',sequence:1,duration_seconds:5,sources:[{shot_id:'shot_001',beat_ids:['beat_001']}],mode:'reference',first_image_id:null,last_image_id:null}]}
  p.video_prompt={items:[{id:'prompt_001',clip_id:'clip_001',mode:'reference',revision:1,prompt_ref:'generation/prompt_001.txt',reference_images:[{image_id:'img_look',role:'人物定妆'}],voice_references:[]}]}
  p.videos=[{id:'take_001',clip_id:'clip_001',mode:'reference',prompt_id:'prompt_001',prompt_revision:1,file_ref:'media/take_001.mp4',duration_seconds:5,input_snapshot_ref:'artifacts/input.json',reference_image_ids:['img_look'],voice_references:[],status:'approved'}]
@@ -39,7 +39,7 @@ test('所有阶段产物都可以通过同一人工编辑契约更新，保留�
  for(const stage of projectStages){const p=populated();projectNodeStates(p)[stage.id].opinion='人工意见'
  const value=stageProduct(p,stage.id)
  const next=editProjectProduct(p,stage.id,value,{expectedRevision:0})
- assert.equal(next.document_revision,1);assert.equal(projectNodeStates(next)[stage.id].product_revision,1);assert.equal(projectNodeStates(next)[stage.id].status,'draft');assert.equal(projectNodeStates(next)[stage.id].opinion,'人工意见');assert.equal(Object.hasOwn(projectNodeStates(next)[stage.id],'last_execution'),false);assert.equal(p.document_revision,0)
+ assert.equal(next.document_revision,1);assert.equal(projectNodeStates(next)[stage.id].product_revision,1);assert.equal(projectNodeStates(next)[stage.id].status,stage.id==='clip_arrangement'?'confirmed':'draft');assert.equal(projectNodeStates(next)[stage.id].opinion,'人工意见');assert.equal(Object.hasOwn(projectNodeStates(next)[stage.id],'last_execution'),false);assert.equal(p.document_revision,0)
  }
 })
 
@@ -57,10 +57,10 @@ test('人物/衣服/道具/造型的逻辑关系独立，选图及引用不能�
  const holder=structuredClone(p);holder.shot_design.shots[0].props[0].holder_character_id='unknown';assert.throws(()=>assertProjectDocument(holder),/引用不存在/)
 })
 
-test('源版本、章节范围、计划及定稿引用完整校验',()=>{
+test('源版本、集范围、计划及定稿引用完整校验',()=>{
  const p=populated();p.source_analysis.chapters[0].body+='x';assert.throws(()=>assertProjectDocument(p),/正文长度与原稿不一致/)
  const future=populated();future.script_adaptation.data.adaptation_revision=2;assert.throws(()=>assertProjectDocument(future),/不允许字段/)
- const duplicate=populated();duplicate.script_adaptation.data.chapters=[];assert.throws(()=>assertProjectDocument(duplicate),/缺少完整剧本/)
+ const duplicate=populated();duplicate.script_adaptation.data.episodes=[];assert.throws(()=>assertProjectDocument(duplicate),/缺少完整剧本/)
 })
 
 test('分镜修改和参考确认共用同一镜头产物，互相递增版本防止覆盖',()=>{
@@ -78,7 +78,8 @@ test('H3模式、分片时长和声音/图片输入边界可校验，固定声�
 test('后期引用真实候选，裁切不可超实际时长，集界只归属时间线',()=>{
  const p=populated();p.editing.timelines[0].clips[0].out_seconds=6;assert.throws(()=>assertProjectDocument(p),/超出实际素材/)
  const episode=populated();episode.episodes[0].end_seconds=0;assert.throws(()=>assertProjectDocument(episode),/分集范围/)
- assert.equal(Object.hasOwn(populated().shot_design.shots[0],'episode_id'),false)
+ // 镜头按集制作：episode_id指向剧本中的集，与导出的分集时间范围无关
+ assert.equal(populated().shot_design.shots[0].episode_id,'episode_one');const missing=populated();delete missing.shot_design.shots[0].episode_id;assert.throws(()=>assertProjectDocument(missing),/缺少字段episode_id/)
 })
 
 test('步骤按类型只保存实际需要的规则与检查点，退役字段不能写入',()=>{

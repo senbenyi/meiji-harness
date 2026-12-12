@@ -28,10 +28,10 @@ export function assetView(library,selection=library){
 export function candidateView(project,candidate){
  const library=mergedLibrary(project,candidate)
  return {assets:assetView(library,candidate.assets),shots:[...candidate.shots].sort((a,b)=>a.sequence-b.sequence).map((shot,index)=>({
-  shot_number:index+1,scene:named(library.scenes,shot.scene_id),
-  characters:shot.characters.map(row=>({name:named(library.characters,row.character_id),look:named(library.character_looks,row.look_id),opening_state:row.opening_state})),
+  shot_number:index+1,scene:named(library.scenes,shot.scene_id),area:shot.area,background:shot.background,lighting:shot.lighting,camera_side:shot.camera_side,extras:shot.extras,
+  characters:shot.characters.map(row=>({name:named(library.characters,row.character_id),look:named(library.character_looks,row.look_id),presence:row.presence,position:row.position,facing:row.facing,opening_state:row.opening_state,ending_state:row.ending_state})),
   props:shot.props.map(row=>({name:named(library.props,row.prop_id),holder:named(library.characters,row.holder_character_id),opening_state:row.opening_state})),
-  beats:shot.beats.map(beat=>({duration_seconds:beat.duration_seconds,action:beat.action,camera:beat.camera,scene_changes:beat.scene_changes,effects:beat.effects,
+  beats:shot.beats.map(beat=>({duration_seconds:beat.duration_seconds,action:beat.action,shot_size:beat.shot_size,camera:beat.camera,camera_movement:beat.camera_movement,composition:beat.composition,scene_changes:beat.scene_changes,effects:beat.effects,
    dialogues:beat.dialogues.map(line=>({speaker:named(library.characters,line.speaker_id),text:line.text,delivery:structuredClone(line.delivery)})),soundscape:beat.soundscape,music:beat.music}))
  }))}
 }
@@ -68,16 +68,16 @@ function compileShot(unit,project,library,content,old,sequence){
    look=find(scope,row.look,'character_looks',{optional:true})
    if(!look)throw new TypeError(`造型“${row.look}”不属于人物“${character.name}”或不存在。该人物可用造型：${scope.map(item=>item.name).join('、')}`)
   }
-  return {character_id:character.id,look_id:look?.id||null,opening_state:row.opening_state}
+  return {character_id:character.id,look_id:look?.id||null,presence:row.presence,position:row.position,facing:row.facing,opening_state:row.opening_state,ending_state:row.ending_state}
  })
- return {id:old?.id||uid('shot'),sequence,revision:old?.revision||1,script_revision:projectNodeStates(project).script_adaptation.product_revision,
-  scene_id:content.scene===null?null:find(library.scenes,content.scene,'scenes').id,characters,
+ return {id:old?.id||uid('shot'),episode_id:unit.episode_id,sequence,revision:old?.revision||1,script_revision:projectNodeStates(project).script_adaptation.product_revision,
+  scene_id:content.scene===null?null:find(library.scenes,content.scene,'scenes').id,area:content.area,background:content.background,lighting:content.lighting,camera_side:content.camera_side,extras:content.extras,characters,
   props:content.props.map(row=>({prop_id:find(library.props,row.name,'props').id,holder_character_id:row.holder===null?null:find(library.characters,row.holder,'characters').id,opening_state:row.opening_state})),reference_images:old?.reference_images||[],
   beats:content.beats.map((beat,index)=>({id:old?.beats[index]?.id||uid('beat'),...structuredClone(beat),dialogues:beat.dialogues.map((line,lineIndex)=>({id:old?.beats[index]?.dialogues[lineIndex]?.id||uid('line'),speaker_id:find(library.characters,line.speaker,'characters').id,text:line.text,delivery:structuredClone(line.delivery)}))}))}
 }
 const baseKinds=['characters','clothing','props','scenes']
 /** 分镜只引用资产设定：人物/场景不在分镜定义，已有基础资产不在分镜改写；原样回传的已有定义忽略。 */
-export function shotAssetDefinitions(project,assets){
+function shotAssetDefinitions(project,assets){
  const current=assetView(project.asset_library),result={...assets}
  for(const kind of baseKinds){
   result[kind]=[]
@@ -106,7 +106,7 @@ export function compileCandidate(unit,project,output,{action,candidate,mergeRevi
    shot_removals:output.shot_removals.map(row=>({shot_id:at(row.shot_number).id,reason:row.reason})),shot_order:output.shot_order.map(number=>{if(!Number.isSafeInteger(number)||number<1||number>slots.length)throw new TypeError('重排镜头序号不存在：'+number);return slots[number-1].id})}
   result=mergeRevision(unit,candidate,patch)
  }else{
-  const existing=[...project.shot_design.shots].sort((a,b)=>a.sequence-b.sequence)
+  const existing=project.shot_design.shots.filter(shot=>shot.episode_id===unit.episode_id).sort((a,b)=>a.sequence-b.sequence)
   result={assets:changed,shots:output.shots.map((shot,index)=>compileShot(unit,project,library,shot,existing[index],index+1))}
  }
  return result

@@ -5,10 +5,10 @@ import {call,reply} from './helpers/production-fixture.js'
 import {confirmedSettings} from './helpers/rule-fixture.js'
 import {freezeTaskBasis} from '../src/node_box/shared/agent/task_basis.js'
 
-const candidate={title:'营帐',chapters:[{title:'开场',scenes:[{location:'营帐',time:'日',interior_exterior:'内景',body:'保留冲突与关系，强化因果。'}]}]}
-const partial={title:'营帐',chapter_updates:[{chapter_number:1,chapter:candidate.chapters[0]}],chapter_additions:[],chapter_removals:[],chapter_order:[]}
+const candidate={title:'营帐',episodes:[{title:'开场',scenes:[{location:'营帐',time:'日',interior_exterior:'内景',estimated_seconds:60,body:'保留冲突与关系，强化因果。'}]}]}
+const partial={title:'营帐',episode_updates:[{episode_number:1,episode:candidate.episodes[0]}],episode_additions:[],episode_removals:[],episode_order:[]}
 test('剧本全文模式一次提供超过分页限制的原件和候选，不再暴露分页工具',async()=>{
- const body='原稿\r\n对白😀。'.repeat(5000),f=runtime({body}),largeCandidate={title:'完整候选',chapters:[{title:'开场',scenes:[{location:'营帐',time:'日',interior_exterior:'内景',body:'候选正文。'.repeat(14000)}]}]}
+ const body='原稿\r\n对白😀。'.repeat(5000),f=runtime({body}),largeCandidate={title:'完整候选',episodes:[{title:'开场',scenes:[{location:'营帐',time:'日',interior_exterior:'内景',estimated_seconds:60,body:'候选正文。'.repeat(14000)}]}]}
  f.unit.context_mode='complete'
  f.files.set('artifacts/candidate.json',JSON.stringify(largeCandidate))
  for(const action of ['generate','review','revise']){
@@ -33,7 +33,7 @@ test('全文读取仍校验原稿版本和实际长度，资料缺失不提交�
 })
 function runtime({body='张飞走进营帐，说：“来战！”',material={goal:'保留对白'},required=true}={}){
   const files=new Map(),prompts=[],sourceId='source_current'
-  const snapshot={basic_info:{output_language:'zh'},script_adaptation:{state:{opinion:'',rules:confirmedSettings('本短剧规则：保留营帐。','审核须完整读取当前候选，按已确认规则核对。')}},source:{revisions:[{id:sourceId,file_ref:'sources/original.txt'}]},source_analysis:{source_revision_id:sourceId,chapters:[{id:'chapter_one',sequence:1,title:'营帐',body,summary:'人物对峙'}]}}
+  const snapshot={basic_info:{output_language:'zh'},script_adaptation:{state:{opinion:'',rules:confirmedSettings('本短剧规则：保留营帐。','审核须完整读取当前候选，按已确认规则核对。')}},source:{revisions:[{id:sourceId,file_ref:'sources/original.txt'}]},source_analysis:{source_revision_id:sourceId,chapters:[{id:'episode_one',sequence:1,title:'营帐',body,summary:'人物对峙'}]}}
   const unit={id:'unit_one',kind:'guidance',source_spans:[{source_revision_id:sourceId,start:0,end:body.length}],material}
   files.set('sources/original.txt',body);files.set('artifacts/snapshot.json',JSON.stringify(snapshot));files.set('artifacts/unit.json',JSON.stringify(unit));files.set('artifacts/candidate.json',JSON.stringify(candidate))
   const projects={documents:{readArtifact:async(_id,ref,range)=>{assert.ok(files.has(ref),ref);return range?files.get(ref).slice(range.start,range.end):files.get(ref)},writeArtifact:async(_id,text)=>{const ref=`artifacts/trace_${files.size}.json`;files.set(ref,text);return ref}},records:{http:{record:async()=>{}}}}
@@ -112,7 +112,7 @@ test('首轮提供当前动作规则、短单元与契约，固定资料不再�
   const [system,user]=r.request.messages,catalog=JSON.parse(user.content)
   assert.equal(r.request.messages.length,2);assert.match(system.content,/本短剧规则：保留营帐/)
   assert.doesNotMatch(system.content,/审核须完整读取当前候选/)
-  assert.deepEqual(catalog.unit.material,{goal:'保留对白'});assert.ok(catalog.output_contract.properties.chapters)
+  assert.deepEqual(catalog.unit.material,{goal:'保留对白'});assert.ok(catalog.output_contract.properties.episodes)
   assert.equal(catalog.unit_material_included,true);assert.equal('skill_index' in catalog,false)
   assert.ok(r.request.tools.every(t=>!['read_skill','read_contract','read_unit'].includes(t.function.name)))
   assert.deepEqual(JSON.parse(f.files.get(f.prompts[0].input.messages_ref)),r.request.messages)
@@ -167,13 +167,13 @@ test('故事分段与改编规划均直接读取原件，解析正文不能替�
 })
 
 for(const action of ['generate','review','revise'])test(`故事分段${action}必须完整读原件，解析快照不能替代`,async()=>{
- const f=runtime(),story={title:'营帐',chapters:[{title:'开场',scenes:[{location:'营帐',time:'日',interior_exterior:'内景',body:'张飞走入营帐，说：“来战！”'}]}]}
+ const f=runtime(),story={title:'营帐',episodes:[{title:'开场',scenes:[{location:'营帐',time:'日',interior_exterior:'内景',estimated_seconds:60,body:'张飞走入营帐，说：“来战！”'}]}]}
  f.snapshot.script_adaptation={state:{opinion:'',rules:confirmedSettings('本短剧规则：保留营帐。')}}
  f.files.set('artifacts/candidate.json',JSON.stringify(story))
  const options={stage:'script_adaptation',action,...(action==='generate'?{}:{candidateRef:'artifacts/candidate.json'})}
  await f.turn([call('read_context',{pointer:'/source_analysis/chapters'})],options)
  if(action!=='generate')await f.turn([call('read_candidate',{start:0,end:JSON.stringify(story).length})],options)
- const output=action==='review'?{status:'passed',issues:[],suggestions:[]}:action==='revise'?{...partial,title:story.title,chapter_updates:[{chapter_number:1,chapter:story.chapters[0]}]}:story,submit=action==='review'?'submit_review':'submit_candidate'
+ const output=action==='review'?{status:'passed',issues:[],suggestions:[]}:action==='revise'?{...partial,title:story.title,episode_updates:[{episode_number:1,episode:story.episodes[0]}]}:story,submit=action==='review'?'submit_review':'submit_candidate'
  const denied=await f.turn([call(submit,{output})],options)
  assert.equal(denied.pending,true);assert.match(denied.stored.validation_error,/读完当前分段正文/)
  await f.turn([call('read_source',{start:0,end:f.files.get('sources/original.txt').length})],options)
@@ -303,8 +303,8 @@ test('剧本全文模式按所选模型上限提示篇幅、强制提交并按�
  assert.match(generated.request.messages[0].content,/用户明确要求保留的标题与对白/)
  assert.doesNotMatch(generated.request.messages[0].content,/锁定|未配置已确认规则/)
  const catalog=JSON.parse(generated.request.messages[1].content)
- assert.deepEqual(Object.keys(catalog.input),['original_material','current_script','related_chapters','rules','user_requirements','review_feedback','scope','operation'])
- assert.deepEqual(catalog.input.scope,{target:'script',instruction:'按用户要求返回title与有序chapters；每章含title与有序scenes，每场写地点、时间、内外景与完整正文，不返回场次号、ID或文件路径。'})
+ assert.deepEqual(Object.keys(catalog.input),['original_material','current_script','related_episodes','episode_plan','rules','user_requirements','review_feedback','scope','operation'])
+ assert.deepEqual(catalog.input.scope,{target:'script',instruction:'按用户要求返回title与有序episodes；每集含title与有序scenes，每场写地点、时间、内外景与完整正文，不返回场次号、ID或文件路径。'})
  const reviewed=await f.turn([call('submit_review',{output:{status:'passed',issues:[],suggestions:[]}})],{action:'review',candidateRef:'artifacts/candidate.json',models:limited('claude-local')})
  assert.equal(reviewed.request.toolChoice,'required')
  assert.match(reviewed.request.messages[0].content,/upstream_issue表示/);assert.match(reviewed.request.messages[0].content,/evidence从current_script/)
@@ -312,17 +312,17 @@ test('剧本全文模式按所选模型上限提示篇幅、强制提交并按�
  assert.match(reviewed.request.messages[0].content,/关键物件或信息的来源、去向没有交代/);assert.match(reviewed.request.messages[0].content,/不能只放进suggestions/)
  const revised=await f.turn([call('submit_candidate',{output:partial})],{action:'revise',candidateRef:'artifacts/candidate.json'})
  const scope=JSON.parse(revised.request.messages[1].content).input.scope
- assert.equal(scope.target,'script');assert.match(scope.instruction,/只提交需要改动的章/);assert.doesNotMatch(scope.instruction,/按用户要求返回title与有序chapters/)
- assert.match(revised.request.messages[0].content,/整稿修改只提交改动的章/)
+ assert.equal(scope.target,'script');assert.match(scope.instruction,/只提交需要改动的集/);assert.doesNotMatch(scope.instruction,/按用户要求返回title与有序episodes/)
+ assert.match(revised.request.messages[0].content,/整稿修改只提交改动的集/)
 })
 
-test('剧本指定章输入带章序号、目录与越界说明；规则保存为空时明确不得自补',async()=>{
- const material={chapter_number:2,chapter_index:[{number:1,title:'起'},{number:2,title:'承'}]}
- const f=runtime({required:false,material});f.unit.context_mode='complete';f.unit.chapter_id='chapter_two'
+test('剧本指定集输入带集序号、目录与越界说明；规则保存为空时明确不得自补',async()=>{
+ const material={episode_number:2,episode_index:[{number:1,title:'起'},{number:2,title:'承'}]}
+ const f=runtime({required:false,material});f.unit.context_mode='complete';f.unit.episode_id='episode_two'
  f.snapshot.script_adaptation.state.rules={book:{revision:1,generate:[],review:[]}}
  const r=await f.turn([],{action:'revise',candidateRef:'artifacts/candidate.json'})
  const catalog=JSON.parse(r.request.messages[1].content)
- assert.deepEqual(catalog.input.scope,{target:'chapter',chapter_number:2,chapter_index:material.chapter_index,instruction:'只改当前章，返回当前章title与有序scenes完整正文；需要改变其他章时报告upstream_issue，不越界改写。'})
+ assert.deepEqual(catalog.input.scope,{target:'episode',episode_number:2,episode_index:material.episode_index,instruction:'只改当前集，返回当前集title与有序scenes完整正文；需要改变其他集时报告upstream_issue，不越界改写。'})
  assert.equal(catalog.input.rules,'');assert.match(r.request.messages[0].content,/未配置已确认规则，不得自行补充默认业务规则/)
  assert.equal(r.request.toolChoice,'required')
 })
@@ -342,7 +342,7 @@ test('输入超过所选模型可用上限时调用前停止，输出超过单�
  await assert.rejects(modelTurn({ctx:f.ctx,projects:{documents:{readArtifact:async(_i,ref)=>f.files.get(ref),writeArtifact:async()=>'artifacts/x.json'},records:{http:{record:async()=>{}}}},models:limited('qwen3.5:27b'),unit:f.unit,unitRef:'artifacts/unit.json',snapshot:f.snapshot,snapshotRef:'artifacts/snapshot.json',stage:'script_adaptation',action:'generate',validate:async()=>{},client:{turn:async()=>{called=true}}}),{code:'MODEL_INPUT_LIMIT'})
  assert.equal(called,false)
  const g=runtime({required:false});g.unit.context_mode='complete'
- const huge={title:'长稿',chapters:[{title:'一',scenes:[{location:'营帐',time:'日',interior_exterior:'内景',body:'字'.repeat(70000)}]}]}
+ const huge={title:'长稿',episodes:[{title:'一',scenes:[{location:'营帐',time:'日',interior_exterior:'内景',estimated_seconds:60,body:'字'.repeat(70000)}]}]}
  await assert.rejects(g.turn([call('submit_candidate',{output:huge})],{models:limited('qwen3.5:27b')}),{code:'MODEL_OUTPUT_LIMIT',message:/单次输出上限65536token/})
 })
 
@@ -351,9 +351,25 @@ test('从未保存规则的短剧直接使用本地默认规则',async()=>{
  f.snapshot.script_adaptation.state.rules={}
  const r=await f.turn([call('submit_candidate',{output:candidate})])
  const catalog=JSON.parse(r.request.messages[1].content)
- assert.match(catalog.input.rules,/分章/);assert.doesNotMatch(r.request.messages[0].content,/未配置已确认规则/)
+ assert.match(catalog.input.rules,/按集组织全剧/);assert.doesNotMatch(r.request.messages[0].content,/未配置已确认规则/)
  const reviewed=await f.turn([call('submit_review',{output:{status:'passed',issues:[],suggestions:[]}})],{action:'review',candidateRef:'artifacts/candidate.json'})
  const review=JSON.parse(reviewed.request.messages[1].content)
- assert.match(review.input.rules,/分章是否过碎/);assert.equal(review.input.scope.instruction,'审核整稿。')
+ assert.match(review.input.rules,/检查分集：/);assert.equal(review.input.scope.instruction,'审核整稿。')
  for(const key of ['project_id','target','output_language','output_contract','candidate_characters','candidate_included','source_included'])assert.equal(key in review,false,key)
+})
+
+test('提交工具：结果字段直接作为参数；参数不是合法JSON时给出明确的格式说明',async()=>{
+ let f=runtime({required:false}),r=await f.turn([call('submit_candidate',candidate)])
+ assert.equal(r.pending,false,'结果字段直接作为参数即可提交')
+ const submit=r.request.tools.find(t=>t.function.name==='submit_candidate');assert.deepEqual(Object.keys(submit.function.parameters.properties),['title','episodes'])
+ // 通道无法解析参数：原文完整时指出出错位置附近的内容。
+ const raw=JSON.stringify(candidate)+'}'
+ f=runtime({required:false});r=await f.turn([call('submit_candidate',{__unparsedToolInput:{raw,len:raw.length}})])
+ assert.equal(r.pending,true);assert.match(r.stored.validation_error,/不是合法JSON/);assert.match(r.stored.validation_error,/出错位置在第\d+个字符附近/);assert.match(r.stored.validation_error,/只修正格式后重新提交/);assert.doesNotMatch(r.stored.validation_error,/必须为普通对象/)
+ // 原文被截断：不猜位置，仍说明是格式问题。
+ f=runtime({required:false});r=await f.turn([call('submit_candidate',{__unparsedToolInput:{raw:raw.slice(0,40),len:raw.length}})])
+ assert.match(r.stored.validation_error,/不是合法JSON/);assert.doesNotMatch(r.stored.validation_error,/出错位置/)
+ // 参数本身不是JSON。
+ f=runtime({required:false});r=await f.turn([{...call('submit_candidate'),function:{name:'submit_candidate',arguments:raw}}])
+ assert.match(r.stored.validation_error,/不是合法JSON.*出错位置/)
 })

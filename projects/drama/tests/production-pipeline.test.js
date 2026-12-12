@@ -12,11 +12,11 @@ import {fixture,defaultAuthor,call,reply} from './helpers/production-fixture.js'
 
 test('从创建到所有制作阶段：真实模拟网关、独立审核、共享图片、声音、ffmpeg剪辑与最终导出',async t=>{
  const f=await fixture(t);await f.run('source_analysis');let p=await f.project();assert.equal(p.source_analysis.chapters.length,1);assert.equal(p.source_analysis.coverage_ref,null);assert.equal(f.requests.length,0)
- await f.run('script_adaptation');p=await f.project();assert.ok(p.script_adaptation.data.chapters[0]?.scenes[0].body);assert.equal(Object.hasOwn(p.script_adaptation,'segment_plans'),false);assert.equal(p.episodes.length,0);assert.equal(p.asset_library.characters.length,1)
+ await f.run('script_adaptation');p=await f.project();assert.ok(p.script_adaptation.data.episodes[0]?.scenes[0].body);assert.equal(Object.hasOwn(p.script_adaptation,'segment_plans'),false);assert.equal(p.episodes.length,0);assert.equal(p.asset_library.characters.length,1)
  await f.run('script_adaptation');assert.ok(f.calls.filter(c=>c.stage==='script_adaptation'&&c.action==='generate').every(c=>JSON.parse(c.messages[1].content).input.original_material[0].body.includes('来战')),'定稿首轮必须提供真实原剧本全文');await f.run('shot_design');p=await f.project();assert.equal(p.shot_design.shots.length,2)
  await f.run('asset_preparation');p=await f.project();assert.equal(projectNodeStates(p).asset_preparation.status,'confirmed');assert.equal(p.asset_library.scenes[0].selected_image_id,null);assert.equal(f.production.images.list().total,2,'场景和造型各一张，只有一套造型不出基础人物图')
  for(const key of ['scenes','character_looks'])for(const asset of p.asset_library[key])await f.edit({kind:'image_select',stage:'asset_preparation',target_id:asset.id,image_id:asset.image_ids[0]})
- p=await f.project();await f.run('asset_preparation',{target_id:p.asset_library.clothing[0].id});p=await f.project();await f.edit({kind:'image_select',stage:'asset_preparation',target_id:p.asset_library.clothing[0].id,image_id:p.asset_library.clothing[0].image_ids[0]});await f.run('asset_preparation',{target_id:p.asset_library.character_looks[0].id,regenerate:true});p=await f.project();await f.edit({kind:'image_select',stage:'asset_preparation',target_id:p.asset_library.character_looks[0].id,image_id:p.asset_library.character_looks[0].image_ids.at(-1)});assert.ok(f.requests.some(r=>r.path==='/images/generations'&&r.body.images?.length===1),'独立服装图应进入组合定妆的真实模型输入')
+ p=await f.project();await f.run('asset_preparation',{target_id:p.asset_library.clothing[0].id});p=await f.project();await f.edit({kind:'image_select',stage:'asset_preparation',target_id:p.asset_library.clothing[0].id,image_id:p.asset_library.clothing[0].image_ids[0]});await f.run('asset_preparation',{target_id:p.asset_library.character_looks[0].id,regenerate:true});p=await f.project();await f.edit({kind:'image_select',stage:'asset_preparation',target_id:p.asset_library.character_looks[0].id,image_id:p.asset_library.character_looks[0].image_ids.at(-1)});assert.ok(f.requests.some(r=>r.path==='/images/generations'&&r.body.images?.length===2),'重新生成造型时，原图与独立服装图一起进入真实模型输入')
  const voice=join(f.root,'voice.wav');await command('ffmpeg',['-v','error','-f','lavfi','-i','sine=frequency=240:sample_rate=48000','-t','2','-y',voice]);p=await f.project();await f.edit({kind:'audio_import',stage:'asset_preparation',character_id:p.asset_library.characters[0].id,base64:(await readFile(voice)).toString('base64'),confirmed_clean:true})
  p=await f.project();await assert.rejects(f.edit({kind:'confirm_stage',stage:'asset_preparation',expected_revision:projectNodeStates(p).asset_preparation.product_revision}),/图片齐全后自动完成/);assert.equal(projectNodeStates(p).asset_preparation.status,'confirmed')
  await f.run('reference_binding');await f.run('clip_arrangement');await f.run('video_prompt');await f.run('video_render');p=await f.project();assert.equal(p.videos.length,2);assert.equal(projectNodeStates(p).video_render.status,'draft');assert.ok(f.requests.filter(r=>r.path==='/videos/generations').every(r=>r.body.audios.length===1))
@@ -42,12 +42,12 @@ test('从创建到所有制作阶段：真实模拟网关、独立审核、共�
 
 })
 
-test('章节与长页覆盖不拆坏原章或UTF16，超长行仍有界',()=>{
- const text='第一章 大章\n'+'张飞😀'.repeat(12000)+'\n第二章 尾声\n结束',chapters=sourceChapters(text,[],'src_1'),pages=sourcePages(text,chapters);assert.ok(chapters.length>3);assert.equal(chapters.map(c=>c.body).join(''),text);assert.ok(chapters.every(c=>!Object.hasOwn(c,'source_spans')&&c.body.length<=12000));assert.ok(pages.length>3);assertCoverage(text.length,pages);for(const page of pages){assert.ok(page.end-page.start<=12000);assert.ok(!/[\uD800-\uDBFF]$/.test(text.slice(page.start,page.end)))}
+test('集与长页覆盖不拆坏原集或UTF16，超长行仍有界',()=>{
+ const text='第一集 大集\n'+'张飞😀'.repeat(12000)+'\n第二集 尾声\n结束',episodes=sourceChapters(text,[],'src_1'),pages=sourcePages(text,episodes);assert.ok(episodes.length>3);assert.equal(episodes.map(c=>c.body).join(''),text);assert.ok(episodes.every(c=>!Object.hasOwn(c,'source_spans')&&c.body.length<=12000));assert.ok(pages.length>3);assertCoverage(text.length,pages);for(const page of pages){assert.ok(page.end-page.start<=12000);assert.ok(!/[\uD800-\uDBFF]$/.test(text.slice(page.start,page.end)))}
 })
 
-test('原著解析纯程序保存整稿，多章节也不拆分，零模型请求且重复执行ID稳定',async t=>{
- const text='第一章\r\n'+'完整原文😀。'.repeat(4000)+'\n第二章\n结尾',f=await fixture(t,{script:text,author:async()=>{throw Error('must not call model')}})
+test('原著解析纯程序保存整稿，多集也不拆分，零模型请求且重复执行ID稳定',async t=>{
+ const text='第一集\r\n'+'完整原文😀。'.repeat(4000)+'\n第二集\n结尾',f=await fixture(t,{script:text,author:async()=>{throw Error('must not call model')}})
  f.production.memoryMaintenance.ensure=async()=>{throw Error('must not run memory model')}
  const first=await f.run('source_analysis'),p=await f.project();assert.deepEqual(first.steps.map(s=>s.kind),['prepare','execute','finish']);assert.equal(p.source_analysis.chapters.length,1);assert.equal(p.source_analysis.chapters[0].body,text);assert.equal(p.source_analysis.chapters[0].summary,'');assert.equal(Object.hasOwn(p.source_analysis,'facts_ref'),false);assert.equal(p.source_analysis.coverage_ref,null);assert.equal(f.requests.length,0)
  await f.run('source_analysis');const next=await f.project();assert.equal(next.source_analysis.chapters[0].id,p.source_analysis.chapters[0].id);assert.equal(projectNodeStates(next).source_analysis.status,'confirmed');assert.equal(f.requests.length,0)
@@ -60,7 +60,7 @@ test('缺原稿的剧本模式如实失败，自由创作可保持空原著产�
 
 test('无效审核证据不能驱动修订，联合规划仍保留最新候选和失败记录',async t=>{
  const f=await fixture(t,{author:async(body,ctx)=>{const c=JSON.parse(body.messages[1].content);if(c.action==='review'&&(c.input?.current_script||c.candidate_included||body.messages.some(m=>(m.tool_calls||[]).some(c=>c.function.name==='read_candidate'))))return reply([call('submit_review',{output:{status:'content_issue',issues:[{location:'/goal',evidence:'not present XYZ',reason:'invalid',suggestion:'invalid'}],suggestions:[]}})]);return defaultAuthor(body,ctx)}})
- await f.run('source_analysis');const run=await f.production.run('script_adaptation',{}, {...f.context,requestId:'invalid-review'}),detail=await f.production.wait(run.group_id);assert.equal(detail.status,'failed');assert.match(detail.reason,/审核证据/);assert.ok(detail.steps.some(s=>s.result?.candidate_ref));assert.ok(!detail.steps.some(s=>s.kind==='revise'));assert.ok((await f.project()).script_adaptation.data.chapters[0]?.scenes[0].body)
+ await f.run('source_analysis');const run=await f.production.run('script_adaptation',{}, {...f.context,requestId:'invalid-review'}),detail=await f.production.wait(run.group_id);assert.equal(detail.status,'failed');assert.match(detail.reason,/审核证据/);assert.ok(detail.steps.some(s=>s.result?.candidate_ref));assert.ok(!detail.steps.some(s=>s.kind==='revise'));assert.ok((await f.project()).script_adaptation.data.episodes[0]?.scenes[0].body)
 })
 
 test('共享图片立即落库、跨短剧绑定、非法图片/悬空ID和活动任务保护',async t=>{
@@ -85,7 +85,7 @@ test('五个文本阶段均可按现有产物修订，独立审核的问题触�
   const catalog=JSON.parse(body.messages[1].content),last=body.messages.at(-1),key=catalog.stage+':'+catalog.unit.id
   if(catalog.action==='review'&&last.role==='tool'&&catalog.unit.kind!=='story_audit'&&!blocked.has(key)){
    const candidate=body.messages.filter(m=>m.role==='tool').map(m=>JSON.parse(m.content)).find(r=>r.characters)?.body
-   if(candidate){blocked.add(key);const value=JSON.parse(candidate),evidence=value.summary||value.creative_constraints?.style||value[0]?.body||value.body||value.chapters?.[0]?.scenes?.[0]?.body||value.scenes?.[0]?.body||value.prompt||value.shots?.[0]?.beats[0]?.action;return reply([call('submit_review',{output:{status:'content_issue',issues:[{location:'当前候选',evidence,reason:'测试一次明确修订建议',suggestion:'保留有效情节并重新核对'}],suggestions:[]}})])}
+   if(candidate){blocked.add(key);const value=JSON.parse(candidate),evidence=value.summary||value.creative_constraints?.style||value[0]?.body||value.body||value.episodes?.[0]?.scenes?.[0]?.body||value.scenes?.[0]?.body||value.prompt||value.shots?.[0]?.beats[0]?.action;return reply([call('submit_review',{output:{status:'content_issue',issues:[{location:'当前候选',evidence,reason:'测试一次明确修订建议',suggestion:'保留有效情节并重新核对'}],suggestions:[]}})])}
   }
   return defaultAuthor(body,ctx)
  }})
@@ -99,7 +99,7 @@ test('未做原著解析也可直接以原件生成审核和修订改编规划',
  const generated=await f.run('script_adaptation');assert.equal(generated.status,'completed')
  await f.run('script_adaptation',{revise:true})
  const after=await f.project();assert.equal(after.source_analysis.chapters.length,0);assert.equal(after.node_states.source_analysis.status,'empty')
- assert.ok(after.script_adaptation.data.chapters[0]?.scenes[0].body)
+ assert.ok(after.script_adaptation.data.episodes[0]?.scenes[0].body)
  for(const action of ['generate','review','revise']){
   const calls=f.calls.filter(call=>call.stage==='script_adaptation'&&call.action===action)
   assert.ok(calls.length)
@@ -109,8 +109,8 @@ test('未做原著解析也可直接以原件生成审核和修订改编规划',
 
 test('取消中的请求不提交晚到候选，人工编辑清理节点检查点且不使用版本锁',async t=>{
  let release,entered;const gate=new Promise(r=>release=r),started=new Promise(r=>entered=r);let block=true
- const f=await fixture(t,{script:'第一章\n张飞走进营帐。',author:async(body,ctx)=>{const catalog=JSON.parse(body.messages[1].content);if(block&&catalog.action==='generate'){entered();await gate}return defaultAuthor(body,ctx)}})
- await f.run('source_analysis');const run=await f.production.run('script_adaptation',{}, {...f.context,requestId:'cancel-request'});await started;await f.production.cancel(run.group_id,f.context);release();const stopped=await f.production.wait(run.group_id);assert.equal(stopped.status,'cancelled');let p=await f.project();assert.equal(p.script_adaptation.data.chapters[0]?.scenes[0].body,undefined);block=false
+ const f=await fixture(t,{script:'第一集\n张飞走进营帐。',author:async(body,ctx)=>{const catalog=JSON.parse(body.messages[1].content);if(block&&catalog.action==='generate'){entered();await gate}return defaultAuthor(body,ctx)}})
+ await f.run('source_analysis');const run=await f.production.run('script_adaptation',{}, {...f.context,requestId:'cancel-request'});await started;await f.production.cancel(run.group_id,f.context);release();const stopped=await f.production.wait(run.group_id);assert.equal(stopped.status,'cancelled');let p=await f.project();assert.equal(p.script_adaptation.data.episodes[0]?.scenes[0].body,undefined);block=false
  // A normal candidate followed by review failure leaves an auditable checkpoint.
  const original=f.production.textClient;f.production.textClient={...original,turn:async args=>{if(JSON.parse(args.messages[1].content).action==='review')throw new Error('审核暂不可用');return original.turn(args)}}
  const broken=await f.production.run('script_adaptation',{}, {...f.context,requestId:'checkpoint-request'});assert.equal((await f.production.wait(broken.group_id)).status,'failed');p=await f.project();assert.equal(projectNodeStates(p).script_adaptation.checkpoint.state,'saved')
@@ -118,23 +118,23 @@ test('取消中的请求不提交晚到候选，人工编辑清理节点检查�
  p=await f.project();assert.equal(p.script_adaptation.state.checkpoint,null);assert.equal(p.script_adaptation.state.product_revision,2);f.production.textClient=original;await assert.rejects(f.production.run('script_adaptation',{resume_of:broken.group_id},{...f.context,requestId:'resume-stale'}),/人工改动/)
 })
 
-test('10MiB无章节原文分段保存完整body，保持换行空白和UTF16，范围仅由程序派生',()=>{
- const text='  开头\r\n'+'原文😀。\n'.repeat(1000000)+'尾声未另起标题',chapters=sourceChapters(text)
- assert.ok(chapters.length>100);assertSourceText(text,chapters);assert.equal(chapters.map(c=>c.body).join(''),text);assert.ok(chapters.every(c=>Object.keys(c).sort().join(',')==='body,id,sequence,summary,title'&&c.body.length<=12000));assert.ok(chapters.every(c=>!/[\uD800-\uDBFF]$/.test(c.body)))
- const ranges=chapterRanges(chapters,'src');assertCoverage(text.length,ranges);assert.equal(readChapterText(chapters,ranges[0].end-5,ranges[0].end+5),text.slice(ranges[0].end-5,ranges[0].end+5));assert.throws(()=>readChapterText(chapters,0,16001),/最多16000/)
- const stable=sourceChapters(text,chapters);assert.deepEqual(stable.map(c=>c.id),chapters.map(c=>c.id));const renamed=chapters.map((c,i)=>i?c:{...c,title:'custom'});assert.equal(sourceChapters(text,renamed)[0].id,chapters[0].id);assert.equal(sourceChapters(text,renamed)[0].title,'custom');const reordered=[...chapters].reverse();assert.throws(()=>assertSourceText(text,reordered),/完整保留原稿/)
+test('10MiB无集原文分段保存完整body，保持换行空白和UTF16，范围仅由程序派生',()=>{
+ const text='  开头\r\n'+'原文😀。\n'.repeat(1000000)+'尾声未另起标题',episodes=sourceChapters(text)
+ assert.ok(episodes.length>100);assertSourceText(text,episodes);assert.equal(episodes.map(c=>c.body).join(''),text);assert.ok(episodes.every(c=>Object.keys(c).sort().join(',')==='body,id,sequence,summary,title'&&c.body.length<=12000));assert.ok(episodes.every(c=>!/[\uD800-\uDBFF]$/.test(c.body)))
+ const ranges=chapterRanges(episodes,'src');assertCoverage(text.length,ranges);assert.equal(readChapterText(episodes,ranges[0].end-5,ranges[0].end+5),text.slice(ranges[0].end-5,ranges[0].end+5));assert.throws(()=>readChapterText(episodes,0,16001),/最多16000/)
+ const stable=sourceChapters(text,episodes);assert.deepEqual(stable.map(c=>c.id),episodes.map(c=>c.id));const renamed=episodes.map((c,i)=>i?c:{...c,title:'custom'});assert.equal(sourceChapters(text,renamed)[0].id,episodes[0].id);assert.equal(sourceChapters(text,renamed)[0].title,'custom');const reordered=[...episodes].reverse();assert.throws(()=>assertSourceText(text,reordered),/完整保留原稿/)
 })
 
 test('无辅助摘要可确认分段，改编规划与故事定稿均直接读取完整原件',async t=>{
- const f=await fixture(t),p=await f.project(),source=p.source.revisions[0],text=(await f.projects.documents.readArtifact(p.basic_info.id,source.file_ref)).toString(),chapters=sourceChapters(text).map(({summary,...chapter})=>chapter)
- await f.edit({kind:'product',stage:'source_analysis',expected_revision:0,value:{source_revision_id:source.id,chapters,coverage_ref:null}});let current=await f.project();await f.edit({kind:'confirm_stage',stage:'source_analysis',expected_revision:projectNodeStates(current).source_analysis.product_revision});await f.run('script_adaptation');current=await f.project();assert.equal(current.source_analysis.chapters.map(c=>c.body).join(''),text);assert.equal(projectNodeStates(current).script_adaptation.status,'confirmed')
+ const f=await fixture(t),p=await f.project(),source=p.source.revisions[0],text=(await f.projects.documents.readArtifact(p.basic_info.id,source.file_ref)).toString(),episodes=sourceChapters(text).map(({summary,...episode})=>episode)
+ await f.edit({kind:'product',stage:'source_analysis',expected_revision:0,value:{source_revision_id:source.id,chapters:episodes,coverage_ref:null}});let current=await f.project();await f.edit({kind:'confirm_stage',stage:'source_analysis',expected_revision:projectNodeStates(current).source_analysis.product_revision});await f.run('script_adaptation');current=await f.project();assert.equal(current.source_analysis.chapters.map(c=>c.body).join(''),text);assert.equal(projectNodeStates(current).script_adaptation.status,'confirmed')
  for(const stage of ['script_adaptation']){const calls=f.calls.filter(c=>c.stage===stage),expected=text;assert.ok(calls.every(c=>JSON.parse(c.messages[1].content).input.original_material[0].body===expected));assert.ok(calls.every(c=>!('unit_material_included' in JSON.parse(c.messages[1].content))))}
 })
 
 test('主会话按body指针分页读取正文，不要求原文文件引用',async t=>{
- const {ProductionContextTool}=await import('../src/main_agent/tools/production_tools.js'),f=await fixture(t),p=await f.project(),source=p.source.revisions[0],text=(await f.projects.documents.readArtifact(p.basic_info.id,source.file_ref)).toString(),chapters=sourceChapters(text)
- await f.edit({kind:'product',stage:'source_analysis',expected_revision:0,value:{source_revision_id:source.id,chapters,coverage_ref:null}});const tool=new ProductionContextTool(f.projects),exec={agent:{session:{id:f.context.sessionId}},callId:'read-body'}
- const page=JSON.parse(await tool.execute({pointer:'/source_analysis/chapters/0/body',start:2,end:8},exec));assert.equal(page.body,chapters[0].body.slice(2,8));assert.equal(page.characters,chapters[0].body.length);await assert.rejects(tool.execute({pointer:'/source_analysis/chapters/0/body',start:0,end:16001},exec),/最多16000/)
+ const {ProductionContextTool}=await import('../src/main_agent/tools/production_tools.js'),f=await fixture(t),p=await f.project(),source=p.source.revisions[0],text=(await f.projects.documents.readArtifact(p.basic_info.id,source.file_ref)).toString(),episodes=sourceChapters(text)
+ await f.edit({kind:'product',stage:'source_analysis',expected_revision:0,value:{source_revision_id:source.id,chapters:episodes,coverage_ref:null}});const tool=new ProductionContextTool(f.projects),exec={agent:{session:{id:f.context.sessionId}},callId:'read-body'}
+ const page=JSON.parse(await tool.execute({pointer:'/source_analysis/chapters/0/body',start:2,end:8},exec));assert.equal(page.body,episodes[0].body.slice(2,8));assert.equal(page.characters,episodes[0].body.length);await assert.rejects(tool.execute({pointer:'/source_analysis/chapters/0/body',start:0,end:16001},exec),/最多16000/)
 })
 
 test('原著程序执行取消后不写回迟到原文，不调用模型',async t=>{
@@ -145,10 +145,10 @@ test('原著程序执行取消后不写回迟到原文，不调用模型',async 
 
 test('完整剧本只执行一个单元，无相邻段复核',async t=>{
  const f=await fixture(t);const detail=await f.run('script_adaptation'),before=await f.project()
- assert.deepEqual(Object.keys(before.script_adaptation.data),['title','chapters']);assert.equal(detail.tasks[0].metadata.text_contract_version,2)
+ assert.deepEqual(Object.keys(before.script_adaptation.data),['title','episodes']);assert.equal(detail.tasks[0].metadata.text_contract_version,2)
  assert.equal(new Set(f.calls.map(c=>c.unit)).size,1);assert.equal(detail.steps.filter(s=>s.kind==='review'&&s.result?.review).length,1)
- const old=before.script_adaptation.data.chapters[0]?.scenes[0].body;await f.run('script_adaptation',{revise:true});const after=await f.project()
- assert.notEqual(after.script_adaptation.data.chapters[0]?.scenes[0].body,old);assert.equal((await f.projects.documents.readArtifact(f.context.projectId,old)).toString().includes('来战'),true)
+ const old=before.script_adaptation.data.episodes[0]?.scenes[0].body;await f.run('script_adaptation',{revise:true});const after=await f.project()
+ assert.notEqual(after.script_adaptation.data.episodes[0]?.scenes[0].body,old);assert.equal((await f.projects.documents.readArtifact(f.context.projectId,old)).toString().includes('来战'),true)
 })
 
 test('定稿审核通过可携带润色建议，完整及相邻复核均不因此进入修订',async t=>{
@@ -163,7 +163,7 @@ test('定稿审核通过可携带润色建议，完整及相邻复核均不因�
  const reviews=detail.steps.filter(step=>step.result?.review)
  assert.ok(reviews.length===1);assert.ok(reviews.every(step=>step.result.review.status==='passed'&&step.result.review.suggestions.length===1))
  assert.equal(detail.steps.some(step=>step.kind==='revise'),false)
- assert.ok((await f.project()).script_adaptation.data.chapters[0]?.scenes[0].body)
+ assert.ok((await f.project()).script_adaptation.data.episodes[0]?.scenes[0].body)
 })
 
 test('素材只生成一部分保持未完成，所需图片齐全后无需选图或审核直接通过',async t=>{

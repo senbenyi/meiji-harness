@@ -1,5 +1,6 @@
 import { currentSessionId } from './workbench.js'
 import { createTaskOperation, groupTaskMessages } from './ui/task-operation.js'
+import { projectNames } from './ui/record-view.js'
 
 /** 仅适配本短剧程序消息座位，不改宿主事件、其他聊天消息或输入实例。 */
 export function mountTaskMessages({ document = globalThis.document, getSessionId = currentSessionId, fetcher = globalThis.fetch,
@@ -23,6 +24,7 @@ export function mountTaskMessages({ document = globalThis.document, getSessionId
   let pendingGroups = []
   let groups = [], removedMessageIds = new Set()
   const requests = new Map()
+  let nameCache = null
   const views = new Map(), full = new Map(), ready = new Map(), anchors = new Set(), hidden = new Set()
   const locate = () => [...document.querySelectorAll('[data-conversation-content]')].find(node => node.dataset.conversationSession === getSessionId())
   const clearHero = () => {
@@ -109,7 +111,25 @@ export function mountTaskMessages({ document = globalThis.document, getSessionId
         const wanted = new Set(groups.map(group => group.id))
         for (const [key, view] of views) if (!wanted.has(key)) { view.dispose(); views.delete(key) }
         for (const group of groups) {
-          if (!views.has(group.id)) views.set(group.id, createTaskOperation(document, { copy, onNotify, getMessage: messageId => id === session ? ready.get(messageId) : undefined,
+          if (!views.has(group.id)) views.set(group.id, createTaskOperation(document, { copy, onNotify, imageUrl: imageId => `/api/drama/images/${encodeURIComponent(imageId)}`,
+            loadNames: () => {
+              // 项目名称表按会话缓存一分钟，标识换名称用。
+              if (!nameCache || nameCache.session !== id || Date.now() - nameCache.at > 60000) nameCache = { session: id, at: Date.now(), value: fetcher(`/api/drama/project?session_id=${encodeURIComponent(id)}`).then(async response => projectNames(response.ok ? (await response.json()).project : null)).catch(() => new Map()) }
+              return nameCache.value
+            },
+            loadFile: async ref => {
+              // 按页读取引用文件，最多约32万字符，超出部分标明已截断。
+              let text = '', start = 0
+              for (let page = 0; page < 20; page++) {
+                const response = await fetcher(`/api/drama/production-file?${new URLSearchParams({ session_id: id, ref, group_id: group.id, start: String(start), end: String(start + 16000) })}`)
+                const data = await response.json().catch(() => ({}))
+                if (!response.ok) throw new Error(data.message || '文件读取失败')
+                text += data.body; start = data.end
+                if (!data.truncated) return text
+              }
+              return text + '\n…（内容较长，后续部分未显示）'
+            },
+            getMessage: messageId => id === session ? ready.get(messageId) : undefined,
             loadMessage: messageId => loadMessage(messageId, id),
             onDecision: async (group, action) => {
               if (id !== getSessionId() || disposed) throw new Error('会话已切换')

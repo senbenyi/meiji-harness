@@ -40,3 +40,10 @@ test('超过9张参考仍拒绝，自动选用不会半写回',()=>{
  const p=project();for(let i=0;i<9;i++){const id='extra_'+i;p.asset_library.characters.push({id,name:'人物'+i,image_ids:['img_'+i],selected_image_id:null});p.shot_design.shots[0].characters.push({character_id:id,look_id:null})}
  const before=structuredClone(p);assert.throws(()=>bindReferences(p),/镜头 1 参考超过9张/);assert.deepEqual(p,before)
 })
+
+test('仅画外音的人物不绑定参考图，出镜人物照常绑定',()=>{
+ const p=project();p.asset_library.characters.push({id:'offscreen',name:'楼上人',image_ids:['img_off'],selected_image_id:null})
+ p.shot_design.shots[0].characters=[{character_id:'person',look_id:null,presence:'on_screen'},{character_id:'offscreen',look_id:null,presence:'voice_only'}]
+ const bound=bindReferences(p);assert.deepEqual(bound.shot_design.shots[0].reference_images.map(r=>r.image_id),['img_person','img_place'])
+ assert.equal(bound.asset_library.characters[1].selected_image_id,null,'未出镜的人物不因绑定而选图')
+})

@@ -3,7 +3,6 @@ import {confirm as video_renderConfirm} from './video_render/runtime/confirm.js'
 import {confirm as video_promptConfirm} from './video_prompt/runtime/confirm.js'
 import {confirm as reference_bindingConfirm} from './reference_binding/runtime/confirm.js'
 import {confirm as editingConfirm} from './editing/runtime/confirm.js'
-import {confirm as clip_arrangementConfirm} from './clip_arrangement/runtime/confirm.js'
 import {confirm as source_analysisConfirm} from './source_analysis/runtime/confirm.js'
 import {manual as editingManual} from './editing/runtime/manual.js'
 import {manual as video_renderManual} from './video_render/runtime/manual.js'
@@ -26,7 +25,7 @@ export const nodeBoxes=Object.freeze({
  video_prompt:{id:'video_prompt',confirm:video_promptConfirm,type:'text',pipeline:video_promptPipeline},
  source_analysis:{id:'source_analysis',confirm:source_analysisConfirm,type:'program',execute:source_analysisExecute},
  reference_binding:{id:'reference_binding',confirm:reference_bindingConfirm,type:'program',execute:reference_bindingExecute},
- clip_arrangement:{id:'clip_arrangement',confirm:clip_arrangementConfirm,type:'program',execute:clip_arrangementExecute},
+ clip_arrangement:{id:'clip_arrangement',type:'program',execute:clip_arrangementExecute},
  editing:{id:'editing',manual:editingManual,confirm:editingConfirm,type:'program',execute:editingExecute},
  delivery:{id:'delivery',confirm:deliveryConfirm,type:'program',execute:deliveryExecute},
  asset_preparation:{id:'asset_preparation',manual:asset_preparationManual,type:'image'},
@@ -34,4 +33,4 @@ export const nodeBoxes=Object.freeze({
 })
 if(projectStages.length!==Object.keys(nodeBoxes).length||projectStages.some(stage=>!nodeBoxes[stage.id]))throw new TypeError('制作盒子与阶段目录不一致')
 
-export function manualStage(command){if(['image_import','image_select','image_remove','voice_extract'].includes(command.kind)||command.kind==='audio_import'&&command.role!=='track')return 'asset_preparation';if(['video_import','video_select','video_reject'].includes(command.kind))return 'video_render';if(command.kind==='regenerate_subtitles'||command.kind==='audio_import'&&command.role==='track')return 'editing';return null}
+export function manualStage(command){if(['image_import','image_select','image_remove','reference_import','reference_remove','voice_extract'].includes(command.kind)||command.kind==='audio_import'&&command.role!=='track')return 'asset_preparation';if(['video_import','video_select','video_reject'].includes(command.kind))return 'video_render';if(command.kind==='regenerate_subtitles'||command.kind==='audio_import'&&command.role==='track')return 'editing';return null}

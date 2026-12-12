@@ -12,10 +12,10 @@ const enumeration = (...values) => ({ type: 'string', enum: values });
 const id = text(1), optionalId = nullable(id), fileRef = text(1), optionalFile = nullable(fileRef);
 const mode = enumeration('text', 'reference', 'first_frame');
 const aspectRatio = enumeration('21:9', '16:9', '4:3', '1:1', '3:4', '9:16');
-// 剧本场次：场次号按章内顺序由程序编号，模型只写地点、时间、内外景与本场正文。
-const sceneFields = { scene_number: integer(1), location: text(1), time: text(1), interior_exterior: enumeration('内景', '外景') };
+// 剧本场次：场次号按集内顺序由程序编号，模型只写地点、时间、内外景与本场正文。
+const sceneFields = { scene_number: integer(1), location: text(1), time: text(1), interior_exterior: enumeration('内景', '外景'), estimated_seconds: integer(1) };
 const scene = object({ ...sceneFields, scene_number: {...integer(1), readOnly: true}, body: {...fileRef, 'x-content-schema': text(1)} });
-const chapter = object({ id: {...id, readOnly: true}, title: text(1), scenes: {...array(scene), 'x-model': {minItems: 1}} });
+const scriptEpisode = object({ id: {...id, readOnly: true}, title: text(1), scenes: {...array(scene), 'x-model': {minItems: 1}} });
 const asset = (temporary = false) => object({ id: temporary ? optionalId : id, name: text(1), description: text(), image_id: optionalId });
 // 草案中的共享引用文件尚未提供，暂沿用现有运行模型的状态及媒体引用字段。
 const imageReference = object({ image_id: id, role: text(1) });
@@ -31,7 +31,7 @@ const stateSchema = (kind) => object({
 });
 const node = (nodeId, kind, data) => {
   const state = stateSchema(kind);
-  if(nodeId==='script_adaptation'){state.properties.chapter_reviews=array(object({id,title:text(1),scenes:array(object({...sceneFields,body:fileRef}))}));state.required.push('chapter_reviews')}
+  if(nodeId==='script_adaptation'){state.properties.episode_reviews=array(object({id,title:text(1),scenes:array(object({...sceneFields,body:fileRef}))}));state.required.push('episode_reviews')}
   return object({
   id: { type: 'string', const: nodeId },
   type: { type: 'string', const: kind === 'program' ? 'program' : 'ai' },
@@ -75,7 +75,7 @@ const delivery = object({
 export const dramaModelSchema = object({
   id, title: text(1), aspect_ratio: aspectRatio, origin_script: text(),
   data: object({
-    script_adaptation: node('script_adaptation', 'text', object({ title: {...text(), 'x-model':{minLength:1}}, chapters: {...array(chapter), 'x-model':{minItems:1}} })),
+    script_adaptation: node('script_adaptation', 'text', object({ title: {...text(), 'x-model':{minLength:1}}, episodes: {...array(scriptEpisode), 'x-model':{minItems:1}} })),
     // 资产设定：从已确认剧本统一定义四类基础资产的文字设定，分镜按名称引用，出图在分镜之后。
     asset_design: node('asset_design', 'text', object({
       characters: array(object({ id, name: text(1), description: text(), voice_description: text() })),
@@ -102,7 +102,7 @@ export function createDramaModel({ id: projectId, title, aspect_ratio = '9:16', 
   const dimensions = { '21:9': [2520, 1080], '16:9': [1920, 1080], '4:3': [1440, 1080], '1:1': [1080, 1080], '3:4': [1080, 1440], '9:16': [1080, 1920] };
   const [width, height] = dimensions[aspect_ratio] || dimensions['9:16'];
   const products = {
-    script_adaptation: { title: '', chapters: [] },
+    script_adaptation: { title: '', episodes: [] },
     asset_design: { characters: [], clothing: [], props: [], scenes: [] },
     shot_design: [],
     asset_preparation: { characters: [], props: [], scenes: [], clothes: [] },
@@ -118,7 +118,7 @@ export function createDramaModel({ id: projectId, title, aspect_ratio = '9:16', 
       state: { status: 'empty', ...(properties.product_revision ? { product_revision: 0 } : {}), opinion: '', reason: '',
         ...(properties.rules ? { rules: {} } : {}),
         ...(properties.checkpoint ? { checkpoint: null } : {}),
-        ...(properties.chapter_reviews ? { chapter_reviews: [] } : {}),
+        ...(properties.episode_reviews ? { episode_reviews: [] } : {}),
       },
     }];
   }));
@@ -144,7 +144,7 @@ export function assertDramaModel(model) {
     if (!map.has(value)) fail(path, `引用不存在：${value}`);
     return map.get(value);
   };
-  unique(product('script_adaptation').chapters, 'data.script_adaptation.chapters');
+  unique(product('script_adaptation').episodes, 'data.script_adaptation.episodes');
   const assets = product('asset_preparation');
   unique(Object.values(assets).flat(), 'data.asset_preparation');
   const core = Object.fromEntries(Object.entries(assets).map(([kind, rows]) => [kind, unique(rows, `data.asset_preparation.${kind}`)]));
@@ -153,7 +153,7 @@ export function assertDramaModel(model) {
   const beats = new Map(), dialogues = new Map();
   for (const shot of shots.values()) {
     const path = `data.shot_design.${shot.id}`;
-    if (!product('script_adaptation').chapters.length) fail(path, '镜头缺少完整剧本');
+    if (!product('script_adaptation').episodes.length) fail(path, '镜头缺少完整剧本');
     for (const [kind, rows] of Object.entries({ characters: shot.characters, clothes: shot.clothes, props: shot.props, scenes: [shot.scene] })) {
       unique(rows.filter(row => row.id !== null), `${path}.${kind}`);
       unique(rows, `${path}.${kind}.name`, 'name');

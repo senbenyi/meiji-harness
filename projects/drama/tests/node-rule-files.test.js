@@ -39,11 +39,11 @@ test('文本可写结构继承项目字段，审核统一，局部修改从同�
  assert.deepEqual(revision.properties.shot_removals.items.required,['shot_number','reason'])
  assert.equal(generated.properties.assets.properties.characters.items.properties.id,undefined)
  assert.equal(generated.properties.assets.properties.characters.items.properties.voice_description.type,'string')
- assert.deepEqual(outputContract('script_adaptation',{}).required,['title','chapters'])
- const script=outputContract('script_adaptation',{},'revise'),chapter=outputContract('script_adaptation',{}).properties.chapters.items
- assert.deepEqual(script.required,['title','chapter_updates','chapter_additions','chapter_removals','chapter_order'])
- assert.deepEqual(script.properties.chapter_updates.items.properties.chapter,chapter);assert.deepEqual(script.properties.chapter_additions.items,chapter)
- assert.deepEqual(outputContract('script_adaptation',{chapter_id:'c1'},'revise'),chapter)
+ assert.deepEqual(outputContract('script_adaptation',{}).required,['title','episodes'])
+ const script=outputContract('script_adaptation',{},'revise'),episode=outputContract('script_adaptation',{}).properties.episodes.items
+ assert.deepEqual(script.required,['title','episode_updates','episode_additions','episode_removals','episode_order'])
+ assert.deepEqual(script.properties.episode_updates.items.properties.episode,episode);assert.deepEqual(script.properties.episode_additions.items,episode)
+ assert.deepEqual(outputContract('script_adaptation',{episode_id:'c1'},'revise'),episode)
 })
 
 test('仅复制src即可从项目Schema派生约束，冻结任务不受后续Schema变化影响',async t=>{
@@ -58,10 +58,10 @@ test('仅复制src即可从项目Schema派生约束，冻结任务不受后续Sc
  const title=projectDocumentSchema.properties.script_adaptation.properties.data.properties.title;
  title.enum=['仅新任务允许的标题'];
  assert.deepEqual(outputContract('script_adaptation',{}).properties.title.enum,title.enum);
- const original={title:'原任务标题',chapters:[{title:'章',scenes:[{location:'营帐',time:'日',interior_exterior:'内景',body:'完整正文'}]}]};
+ const original={title:'原任务标题',episodes:[{title:'集',scenes:[{location:'营帐',time:'日',interior_exterior:'内景',estimated_seconds:60,body:'完整正文'}]}]};
  assert.throws(()=>parseCandidate('script_adaptation',{},original));
  parseCandidate('script_adaptation',{},original,'generate',frozen.contracts.generate);
- assert.match(frozen.action_rules.generate,/分章/);assert.deepEqual(frozen.target.path,['script_adaptation','data']);
+ assert.match(frozen.action_rules.generate,/按集组织全剧/);assert.deepEqual(frozen.target.path,['script_adaptation','data']);
  console.log('ok');`
  assert.equal(execFileSync(process.execPath,['--input-type=module','-e',code],{cwd:dir,encoding:'utf8'}).trim(),'ok')
 })

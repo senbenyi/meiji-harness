@@ -4,7 +4,7 @@ const object=properties=>({type:'object',properties,required:Object.keys(propert
 const array=items=>({type:'array',items})
 const integer={type:'integer',minimum:1}
 const storageSchema=value=>Array.isArray(value)?value.map(storageSchema):value&&typeof value==='object'?Object.fromEntries(Object.entries(value).filter(([key])=>!key.startsWith('x-')).map(([key,item])=>[key,storageSchema(item)])):value
-export function schemaAt(path,root=projectDocumentSchema){
+function schemaAt(path,root=projectDocumentSchema){
   let schema=root
   for(const key of path){schema=key==='*'?schema.items:schema.properties?.[key];if(!schema)throw new TypeError('项目Schema路径不存在：'+path.join('/'))}
   return schema
@@ -45,7 +45,9 @@ export function nodeDataFormats(stage){
   const related=Object.fromEntries(Object.entries(target.related||{}).map(([key,path])=>[key,writableSchema(schemaAt(path))]))
   if(Object.keys(related).length)data=object({...related,...data.properties})
   const result={generate:{type:'json',schema:data},revise:{type:'json',schema:structuredClone(data)}}
-  if(target.chapter)result.chapter={type:'json',schema:writableSchema(source.properties[target.chapter].items)}
+  if(target.episode)result.episode={type:'json',schema:writableSchema(source.properties[target.episode].items)}
+  // 提示词按集提交：一次给出本集多个分片的提示词，clip_number是本次输入中的分片序号。
+  if(stage==='video_prompt')result.episode={type:'json',schema:object({prompts:array(object({clip_number:integer,prompt:structuredClone(data.properties.prompt)}))})}
   if(target.partialArray){
     const item=data.properties[target.partialArray].items,name=target.partialArray.replace(/s$/,''),position=name+'_number'
     const kept=Object.fromEntries(Object.entries(data.properties).filter(([key])=>key!==target.partialArray))
@@ -54,16 +56,19 @@ export function nodeDataFormats(stage){
   return result
 }
 export function targetScope(stage,unit={},action='generate',definition=modelTarget(stage)){
-  const {path,related,chapter,unitKey,media}=definition
+  const {path,related,episode,unitKey,media}=definition
   return {node:stage,path:'/'+path.join('/'),write_paths:action==='review'||media?[]:['/'+path.join('/'),...Object.values(related||{}).map(parts=>'/'+parts.join('/'))],
-    ...(unit.chapter_id?{chapter_id:unit.chapter_id,field:chapter}:{}),...(unitKey?{[unitKey]:unit[unitKey]}:{}),
+    ...(unit.episode_id?{episode_id:unit.episode_id,field:episode}:{}),...(unitKey?{[unitKey]:unit[unitKey]}:{}),
     mode:action==='review'?'review':media?'media':'node_data',program_fields:action==='review'?'稳定ID、状态、版本、审核记录和文件引用由程序维护；审核只提交output_contract规定的审核报告，不改写产物。':'稳定ID、状态、版本、审核记录和文件引用由程序维护；仅提交当前output_contract中的创作字段。'}
 }
 export function projectBusinessView(snapshot){
   const project=structuredClone(snapshot)
   delete project.node_states
   delete project.image_basis
+  delete project.asset_references
   delete project.asset_retention
+  delete project.stale_steps
+  delete project.episode_assets
   for(const value of Object.values(project))if(value&&typeof value==='object'&&!Array.isArray(value)&&Object.hasOwn(value,'state')&&Object.hasOwn(value,'data'))delete value.state
   if(project.script_adaptation)delete project.script_adaptation.state
   return project

@@ -1,3 +1,4 @@
+import { refreshStale } from './stale.js'
 import {projectNodeStates} from '../shared/production/production_stages.js'
 import {changeRuleBook} from './rule_book.js'
 import { assertSourceText } from "../shared/text/source.js";
@@ -54,7 +55,7 @@ export class ProjectDocumentStore {
       );
     }
     const script = document.script_adaptation.data;
-    for(const chapter of script.chapters)for(const scene of chapter.scenes)if(!chapter.title.trim()||!scene.body.endsWith('.txt')||!(await this.readArtifact(id,scene.body)).toString().trim())throw new TypeError('每场必须引用真实非空正文文件');
+    for(const episode of script.episodes)for(const scene of episode.scenes)if(!episode.title.trim()||!scene.body.endsWith('.txt')||!(await this.readArtifact(id,scene.body)).toString().trim())throw new TypeError('每场必须引用真实非空正文文件');
     await this.validateImages?.(document);
     const path = join(this.directory(id), "project.json"),
       temp = join(this.directory(id), `.project-${randomUUID()}.tmp`);
@@ -322,13 +323,17 @@ export class ProjectDocumentStore {
         throw Object.assign(new Error("短剧信息已被修改，请刷新"), {
           code: "EDIT_CONFLICT",
         });
+      const { episode_minutes = document.basic_info.episode_minutes, episode_tolerance = document.basic_info.episode_tolerance, visual_style = document.basic_info.visual_style, ...basic } = value || {};
       if (
         !value ||
-        Object.keys(value).sort().join(",") !==
+        Object.keys(basic).sort().join(",") !==
           "aspect_ratio,creation_mode,name,output_language"
       )
         throw new TypeError("短剧信息字段无效");
-      document.basic_info = { id: document.basic_info.id, ...value };
+      if (!(episode_minutes >= 1 && episode_minutes <= 30) || !(episode_tolerance >= 0 && episode_tolerance <= 0.5))
+        throw new TypeError("每集参考时长需为1～30分钟，浮动比例需为0～50%");
+      if (typeof visual_style !== "string" || visual_style.length > 600) throw new TypeError("视觉基调需为不超过600字的文字");
+      document.basic_info = { id: document.basic_info.id, ...basic, episode_minutes, episode_tolerance, visual_style };
       assertProjectDocument(document);
       if (source !== undefined) {
         if (
@@ -368,7 +373,7 @@ export class ProjectDocumentStore {
   async mutate(id, change) {
     return this.#serial(id, async () => {
       const document = await this.read(id);
-      const next = await change(structuredClone(document));
+      const next = refreshStale(document, await change(structuredClone(document)));
       next.document_revision = document.document_revision + 1;
       return this.#save(id, next);
     });

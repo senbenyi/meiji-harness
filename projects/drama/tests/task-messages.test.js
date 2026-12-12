@@ -113,7 +113,7 @@ test('展开才读取真实盒子及步骤输入输出，支持复制；重复�
   await [...input.querySelectorAll('button')].find(button => button.textContent === '复制盒子输入').onclick()
   assert.deepEqual(JSON.parse(f.copied()), boxInput)
   const review = root.querySelector('[data-expand="step:s2"]'); review.open = true; await review.ontoggle()
-  assert.match(review.textContent, /候选正文/); assert.match(review.textContent, /步骤输出/)
+  assert.match(review.textContent, /候选正文/); assert.match(review.textContent, /"output"/)
   await f.ui.refresh(); root = f.operation()
   assert.equal(root.querySelector('[data-expand="box-input"]').open, true)
   assert.equal(f.requests.filter(url => url.includes('&id=start')).length, 1)

@@ -14,6 +14,17 @@ if(command.kind==='image_remove'){
         p.node_states.asset_preparation.product_revision++;Object.assign(p.node_states.asset_preparation,preparationState(p));return p})
       return {next,result:{removed_image_id:command.image_id}}
     }
+// 人工参考图：每个素材一张，重新导入即替换；AI生成该素材时作为参考发送。
+if(['reference_import','reference_remove'].includes(command.kind)){
+      const project=await projects.documents.read(id);findAsset(project,command.target_id)
+      // 来源：本地文件（base64）或素材库里已有的图片（image_id）。
+      const image=command.kind!=='reference_import'?null:command.image_id?this.images.get(command.image_id):await this.images.put(Buffer.from(command.base64||'','base64'),{signal:ctx.signal})
+      const next=await projects.documents.mutate(id,p=>{ctx.signal.throwIfAborted();findAsset(p,command.target_id)
+        if(!image&&!p.asset_references.some(row=>row.asset_id===command.target_id))throw new TypeError('该素材没有参考图')
+        p.asset_references=[...p.asset_references.filter(row=>row.asset_id!==command.target_id),...(image?[{asset_id:command.target_id,image_id:image.id}]:[])]
+        p.node_states.asset_preparation.product_revision++;return p})
+      return {next,result:{reference_image_id:image?.id||null}}
+    }
 if(['image_import','image_select'].includes(command.kind)){
       const project=await projects.documents.read(id);findAsset(project,command.target_id)
       const image=command.kind==='image_import'?await this.images.put(Buffer.from(command.base64||'','base64'),{signal:ctx.signal}):this.images.get(command.image_id)

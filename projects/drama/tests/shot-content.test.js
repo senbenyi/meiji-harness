@@ -5,9 +5,9 @@ import {outputContract,parseCandidate} from '../src/node_box/shared/agent/contra
 import {fixture} from './helpers/production-fixture.js'
 
 const empty=()=>({characters:[],clothing:[],props:[],scenes:[],character_looks:[]})
-const content=()=>({scene:'家中',characters:[{name:'武松',look:'家常',opening_state:'站在桌旁'}],props:[{name:'竹筐',holder:'郓哥',opening_state:'背负'}],beats:[{duration_seconds:8,action:'郓哥放下竹筐',camera:'中景',scene_changes:'',effects:'',dialogues:[{speaker:'郓哥',text:'武二哥！',delivery:{emotion:'喜悦',volume:'正常',pace:'自然',breath:'平稳'}}],soundscape:'街头人声',music:''}]})
+const content=()=>({scene:'家中',area:'',background:'',lighting:'',camera_side:'',extras:'',characters:[{name:'武松',look:'家常',presence:'on_screen',position:'',facing:'',opening_state:'站在桌旁',ending_state:''}],props:[{name:'竹筐',holder:'郓哥',opening_state:'背负'}],beats:[{duration_seconds:8,action:'郓哥放下竹筐',shot_size:'',camera:'中景',camera_movement:'',composition:'',scene_changes:'',effects:'',dialogues:[{speaker:'郓哥',text:'武二哥！',delivery:{emotion:'喜悦',volume:'正常',pace:'自然',breath:'平稳'}}],soundscape:'街头人声',music:''}]})
 const asset=(id,name)=>({id,name,description:'描述',image_ids:[],selected_image_id:null})
-function project(){return {script_adaptation:{data:{title:'完整剧本',chapters:[{id:'chapter_one',title:'开场',scenes:[{scene_number:1,location:'营帐',time:'日',interior_exterior:'内景',body:'artifacts/script.txt'}]}]},state:{product_revision:1}},asset_library:{
+function project(){return {script_adaptation:{data:{title:'完整剧本',episodes:[{id:'episode_one',title:'开场',scenes:[{scene_number:1,location:'营帐',time:'日',interior_exterior:'内景',estimated_seconds:60,body:'artifacts/script.txt'}]}]},state:{product_revision:1}},asset_library:{
  characters:[{...asset('long_character_1','武松／林峥'),voice_profile:{description:'低沉',revision:1,reference_audio_ref:null}},{...asset('correct_yunge_uuid','郓哥'),voice_profile:{description:'清亮',revision:1,reference_audio_ref:null}}],
  clothing:[],props:[asset('basket','竹筐')],scenes:[{...asset('home','家中'),layout:'',entrances:'',landmarks:''}],character_looks:[{...asset('home_look','家常'),character_id:'long_character_1',clothing_ids:[],prop_ids:[],hair_and_makeup:'束发'}]},shot_design:{shots:[]},asset_requirements:{items:[]}}}
 
@@ -56,7 +56,7 @@ test('分镜引用资产设定的人物和场景，新服装、道具和造型�
  raw.assets.clothing=[{name:'褐色外衣',description:'旧布外衣',group:''}]
  raw.assets.props=[{name:'茶壶',description:'粗陶茶壶'}]
  raw.assets.character_looks=[{name:'王婆茶坊装',description:'穿褐色衣服持茶壶',character:'王婆',clothing:['褐色外衣'],props:['茶壶'],hair_and_makeup:'挽发'}]
- raw.shots[0].scene='茶坊后房';raw.shots[0].characters=[{name:'王婆',look:'王婆茶坊装',opening_state:'持茶壶'}]
+ raw.shots[0].scene='茶坊后房';raw.shots[0].characters=[{name:'王婆',look:'王婆茶坊装',presence:'on_screen',position:'',facing:'',opening_state:'持茶壶',ending_state:''}]
  raw.shots[0].props=[{name:'茶壶',holder:'王婆',opening_state:'手持'}];raw.shots[0].beats[0].dialogues[0].speaker='王婆'
  const result=compileCandidate({segment_id:'segment'},p,raw,{action:'generate'})
  const character=p.asset_library.characters.find(row=>row.name==='王婆'),look=result.assets.character_looks[0]
@@ -95,4 +95,17 @@ test('真实制作链模型用名称，程序产生引用，素材生成绑定�
   assert.doesNotMatch(call.messages[1].content,/character_id|look_id|speaker_id|image_ids|body_ref/)
   if(call.action==='review'){assert.ok(catalog.input.current_shots[0].shot_number);assert.equal(catalog.input.current_shots[0].id,undefined)}
  }
+})
+
+test('场面调度、出镜方式、结束状态和分开填写的机位字段随镜头编译保存，并原样回到模型视图',()=>{
+ const p=project(),shot={...content(),area:'楼下灶间',background:'画右是土灶和蒸笼',lighting:'清晨，灶火从画右照来',camera_side:'灶台对面一侧',extras:'门外两名挑夫路过'}
+ shot.characters=[{name:'武松',look:'家常',presence:'on_screen',position:'画左中景',facing:'面朝画右的灶台',opening_state:'站在桌旁',ending_state:'走到门口，背对镜头'},{name:'郓哥',look:null,presence:'voice_only',position:'',facing:'',opening_state:'',ending_state:''}]
+ Object.assign(shot.beats[0],{shot_size:'中景',camera:'灶侧低角度平拍',camera_movement:'固定',composition:'人物居中偏下，前景蒸汽，后景木楼梯'})
+ const raw={assets:empty(),shots:[shot]};parseCandidate('shot_design',{},raw)
+ const compiled=compileCandidate({segment_id:'segment'},p,raw,{action:'generate'}),saved=compiled.shots[0]
+ assert.deepEqual([saved.area,saved.background,saved.lighting,saved.camera_side,saved.extras],['楼下灶间','画右是土灶和蒸笼','清晨，灶火从画右照来','灶台对面一侧','门外两名挑夫路过'])
+ assert.deepEqual(saved.characters.map(row=>[row.presence,row.position,row.facing,row.ending_state]),[['on_screen','画左中景','面朝画右的灶台','走到门口，背对镜头'],['voice_only','','','']])
+ assert.deepEqual([saved.beats[0].shot_size,saved.beats[0].camera,saved.beats[0].camera_movement,saved.beats[0].composition],['中景','灶侧低角度平拍','固定','人物居中偏下，前景蒸汽，后景木楼梯'])
+ const view=candidateView(p,compiled).shots[0];assert.equal(view.area,'楼下灶间');assert.equal(view.characters[1].presence,'voice_only');assert.equal(view.beats[0].composition,'人物居中偏下，前景蒸汽，后景木楼梯')
+ assert.throws(()=>parseCandidate('shot_design',{},{assets:empty(),shots:[{...shot,characters:[{...shot.characters[0],presence:'offscreen'}]}]}))
 })

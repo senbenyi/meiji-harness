@@ -1,5 +1,5 @@
 import {ReadMemoryTool,WriteMemoryTool,MaintainMemoryTool} from './src/main_agent/tools/memory_tools.js'
-import {RunProductionTool,ProductionContextTool,EditProductionTool} from './src/main_agent/tools/production_tools.js'
+import {RunProductionTool,ProductionContextTool,EditProductionTool,ClearStaleTool} from './src/main_agent/tools/production_tools.js'
 import {ProductionService} from './src/node_box/shared/production/service.js'
 import {ProjectWorkspaceService} from './src/drama_runtime/drama_workspace_service.js'
 import { configureMainAgent, mainAgentProvider } from './src/main_agent/settings/main-agent.js'
@@ -27,7 +27,7 @@ export function apply(ctx) {
   tool.createProjectTool = new CreateProjectTool({ projects: tool })
   tool.models = createModelSettings(tool.root, { onSessionModel: config => configureMainAgent(ctx, config) })
   const production=new ProductionService({projects:tool,models:tool.models})
-  tool.productionTools=[new ProductionContextTool(tool),new RunProductionTool(production),new EditProductionTool(tool),new ReadMemoryTool(tool),new WriteMemoryTool(tool),new MaintainMemoryTool(production.memoryMaintenance)]
+  tool.productionTools=[new ProductionContextTool(tool),new RunProductionTool(production),new EditProductionTool(tool),new ClearStaleTool(tool),new ReadMemoryTool(tool),new WriteMemoryTool(tool),new MaintainMemoryTool(production.memoryMaintenance)]
   tool.applyMainAgent = async sessionId => {
     await tool.ready
     const config = await tool.models.read()

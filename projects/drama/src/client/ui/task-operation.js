@@ -1,5 +1,6 @@
 import { showToast } from '@agent-modules/ui'
 import { createFailureDecision } from './failure-decision.js'
+import { createRecordView, recordViewCss } from './record-view.js'
 
 const labels = { queued: '排队中', running: '执行中', completed: '已完成', rejected: '未通过', failed: '执行失败', cancelled: '已取消' }
 
@@ -20,12 +21,12 @@ export function groupTaskMessages(messages) {
   })
 }
 
-const css = `.activity-events{list-style:none;padding:0 0 8px 20px;margin:0;border-left:1px solid var(--dsw-alias-border-l3,#ddd)}.activity-event{padding:4px 0;overflow-wrap:anywhere}.activity-title{font-size:13px}.activity-state{display:inline-block;min-width:3em;margin-right:8px;font-size:12px}.activity-detail{display:block;margin-left:44px;font-size:12px;color:var(--dsw-alias-label-secondary,#737780);white-space:pre-wrap}.activity-note{padding-left:20px} :host{display:block;min-width:0;color:var(--dsw-alias-label-primary,#17191f);font:14px/1.65 system-ui}*{box-sizing:border-box}.operation{padding:12px 0 20px}.request{margin:0 0 10px;padding:8px 12px;background:var(--dsw-alias-bg-layer-1,#f6f7f9);border:1px solid var(--dsw-alias-border-l3,#e6e8ec);border-radius:12px}.eyebrow,.muted{font-size:12px;color:var(--dsw-alias-label-secondary,#737780)}.request h3{font-size:14px;margin:3px 0;font-weight:600}.request .meta{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}.request .input-summary{font-size:12px;color:var(--dsw-alias-label-secondary,#737780)}.request>details>summary{padding:2px 0;font-size:12px}.request p{margin:4px 0}.goal{margin:0 0 8px;white-space:pre-wrap;overflow-wrap:anywhere}summary{display:flex;gap:8px;align-items:baseline;cursor:pointer;list-style:none;min-width:0;padding:5px 0;color:var(--dsw-alias-label-secondary,#737780)}summary::-webkit-details-marker{display:none}summary:before{content:'›';flex:none}details[open]>summary:before{transform:rotate(90deg)}.line{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.body{padding:8px 0 8px 16px}.step{border-left:1px solid var(--dsw-alias-border-l3,#ddd);padding-left:12px}.badge{flex:none;font-size:12px}.error{color:var(--dsw-alias-state-error-primary,#dc2626)}.success{color:var(--dsw-alias-state-success-primary,#258454)}.execution-status{display:flex;align-items:center;gap:8px;margin-top:12px;color:var(--dsw-alias-label-secondary,#737780)}.execution-spinner{display:inline-block;width:12px;height:12px;flex:0 0 12px;padding:0;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:drama-executing .9s linear infinite}.execution-dot{width:6px;height:6px;flex:0 0 6px;border-radius:50%;background:currentColor}@keyframes drama-executing{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.execution-spinner{animation:none}}.outcome{margin-top:12px}.outcome strong{font-size:15px}.outcome p{margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}button{font:inherit;color:inherit;background:transparent;border:1px solid var(--dsw-alias-border-l3,#ddd);border-radius:7px;padding:4px 10px;cursor:pointer}button:hover{background:var(--dsw-alias-bg-layer-1,#f6f7f9)}button:disabled{opacity:.6;cursor:wait}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:340px;overflow:auto;font:12px/1.6 ui-monospace,monospace;margin:8px 0}h4{font-size:13px;margin:10px 0 4px}.payload{border-top:1px solid var(--dsw-alias-border-l3,#eee);margin-top:8px}dialog{width:min(960px,calc(100vw - 48px));max-height:85vh;border:1px solid var(--dsw-alias-border-l3,#ddd);border-radius:14px;color:var(--dsw-alias-label-primary,#17191f);background:var(--dsw-alias-bg-base,#fff);padding:20px}dialog::backdrop{background:#0005}.dialog-head{display:flex;justify-content:space-between;gap:12px;align-items:center}.dialog-head h3{margin:0}.compare{display:grid;grid-template-columns:1fr 1fr;gap:20px}.compare pre{max-height:60vh}mark{color:inherit;background:#ffd86b66}@media(max-width:640px){.compare{grid-template-columns:1fr}.request{padding:8px 10px}}`
+const css = `.activity-events{list-style:none;padding:0 0 8px 20px;margin:0;border-left:1px solid var(--dsw-alias-border-l3,#ddd)}.activity-event{padding:4px 0;overflow-wrap:anywhere}.activity-title{font-size:13px}.activity-state{display:inline-block;min-width:3em;margin-right:8px;font-size:12px}.activity-detail{display:block;margin-left:44px;font-size:12px;color:var(--dsw-alias-label-secondary,#737780);white-space:pre-wrap}.activity-note{padding-left:20px} :host{display:block;min-width:0;color:var(--dsw-alias-label-primary,#17191f);font:14px/1.65 system-ui}*{box-sizing:border-box}.operation{padding:12px 0 20px}.request{margin:0 0 10px;padding:8px 12px;background:var(--dsw-alias-bg-layer-1,#f6f7f9);border:1px solid var(--dsw-alias-border-l3,#e6e8ec);border-radius:12px}.eyebrow,.muted{font-size:12px;color:var(--dsw-alias-label-secondary,#737780)}.request h3{font-size:14px;margin:3px 0;font-weight:600}.request .meta{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}.request .input-summary{font-size:12px;color:var(--dsw-alias-label-secondary,#737780)}.request>details>summary{padding:2px 0;font-size:12px}.request p{margin:4px 0}.goal{margin:0 0 8px;white-space:pre-wrap;overflow-wrap:anywhere}summary{display:flex;gap:8px;align-items:baseline;cursor:pointer;list-style:none;min-width:0;padding:5px 0;color:var(--dsw-alias-label-secondary,#737780)}summary::-webkit-details-marker{display:none}summary:before{content:'›';flex:none}details[open]>summary:before{transform:rotate(90deg)}.line{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.body{padding:8px 0 8px 16px}.step{border-left:1px solid var(--dsw-alias-border-l3,#ddd);padding-left:12px}.step-part{border-left:1px solid var(--dsw-alias-border-l3,#ddd);padding-left:12px}.record-view+button{margin:0 0 10px}.badge{flex:none;font-size:12px}.error{color:var(--dsw-alias-state-error-primary,#dc2626)}.success{color:var(--dsw-alias-state-success-primary,#258454)}.execution-status{display:flex;align-items:center;gap:8px;margin-top:12px;color:var(--dsw-alias-label-secondary,#737780)}.execution-spinner{display:inline-block;width:12px;height:12px;flex:0 0 12px;padding:0;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:drama-executing .9s linear infinite}.execution-dot{width:6px;height:6px;flex:0 0 6px;border-radius:50%;background:currentColor}@keyframes drama-executing{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.execution-spinner{animation:none}}.outcome{margin-top:12px}.outcome strong{font-size:15px}.outcome p{margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}button{font:inherit;color:inherit;background:transparent;border:1px solid var(--dsw-alias-border-l3,#ddd);border-radius:7px;padding:4px 10px;cursor:pointer}button:hover{background:var(--dsw-alias-bg-layer-1,#f6f7f9)}button:disabled{opacity:.6;cursor:wait}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:340px;overflow:auto;font:12px/1.6 ui-monospace,monospace;margin:8px 0}h4{font-size:13px;margin:10px 0 4px}.payload{border-top:1px solid var(--dsw-alias-border-l3,#eee);margin-top:8px}dialog{width:min(960px,calc(100vw - 48px));max-height:85vh;border:1px solid var(--dsw-alias-border-l3,#ddd);border-radius:14px;color:var(--dsw-alias-label-primary,#17191f);background:var(--dsw-alias-bg-base,#fff);padding:20px}dialog::backdrop{background:#0005}.dialog-head{display:flex;justify-content:space-between;gap:12px;align-items:center}.dialog-head h3{margin:0}.compare{display:grid;grid-template-columns:1fr 1fr;gap:20px}.compare pre{max-height:60vh}mark{color:inherit;background:#ffd86b66}@media(max-width:640px){.compare{grid-template-columns:1fr}.request{padding:8px 10px}}`
 
 /** 空会话与正常会话共用容器；节点内容经注册模块展示，展开优先使用预载快照。 */
-export function createTaskOperation(document, { loadMessage, getMessage, copy, loadHistory, onDecision, onNotify = showToast }) {
+export function createTaskOperation(document, { loadMessage, getMessage, copy, loadHistory, onDecision, loadFile, imageUrl, loadNames, onNotify = showToast }) {
   const element = document.createElement('drama-task-operation'), root = element.attachShadow({ mode: 'open' })
-  const style = document.createElement('style'); style.textContent = css+`.exchange-overview{padding:2px 0 4px 16px;border-left:1px solid var(--dsw-alias-border-l3,#ddd)}.exchange-overview p{margin:3px 0}.exchange-section{margin:10px 0 18px}.exchange-section>h4{font-size:14px}.exchange-section>p{margin:6px 0}`
+  const style = document.createElement('style'); style.textContent = css+`${recordViewCss}.exchange-overview{padding:2px 0 4px 16px;border-left:1px solid var(--dsw-alias-border-l3,#ddd)}.exchange-overview p{margin:3px 0}.exchange-section{margin:10px 0 18px}.exchange-section>h4{font-size:14px}.exchange-section>p{margin:6px 0}`
   const content = document.createElement('div'); content.className = 'operation'
   style.textContent += `.review-status{flex:none;font-size:12px;line-height:1.5;padding:1px 8px;border-radius:999px}.review-status[data-verdict=passed]{color:var(--dsw-alias-state-success-primary,#258454);border-color:currentColor}.review-status[data-verdict=rejected]{color:var(--dsw-alias-state-error-primary,#dc2626);border-color:currentColor}`
   root.append(style, content)
@@ -56,68 +57,68 @@ export function createTaskOperation(document, { loadMessage, getMessage, copy, l
     section.append(node('h4', title), pre, copyButton)
     container.append(section)
   }
+  const records = createRecordView({ document, loadFile, imageUrl, loadNames })
+  /** 可读视图：引用读出内容、标识换成名称、图片显示缩略图。 */
+  // 已列出原始资料的准备结果不再重复显示执行清单和目标对照表。
+  const readableRecord = (body, value) => { const ticket = generation, shown = value && typeof value === 'object' && !Array.isArray(value) && value.materials ? Object.fromEntries(Object.entries(value).filter(([key]) => !['manifest_ref', 'targets', 'units'].includes(key))) : value; records.render(body, shown, { alive: () => ticket === generation }) }
   const disclosure = (key, caption, expanded = false) => {
     const details = node('details'), summary = node('summary'), body = node('div', undefined, 'body')
     details.dataset.expand = key; details.open = expanded; summary.append(node('span', caption, 'line')); details.append(summary, body)
     return { details, summary, body }
   }
+  const fileRefPattern = /^(artifacts|requests)\/[\w.-]+\.(json|txt|md)$/
+  const jsonValue = value => { if (typeof value !== 'string') return value; try { return JSON.parse(value) } catch { return value } }
+  /** 一份记录：JSON（英文字段）加图片区，附复制原始数据的按钮。 */
+  const record = (body, title, value, heading = true) => {
+    if (heading) body.append(node('h4', title))
+    readableRecord(body, value)
+    body.append(copyControl(`复制${title}`, () => typeof value === 'string' ? value : JSON.stringify(value, null, 2)))
+  }
   const inputContent = (body, data, title) => {
     if (!data) { body.append(node('p', '这次记录未保存可读取的输入。', 'muted')); return }
     renderer.renderInput?.(body, data, tools)
-    if (data.output_language) body.append(node('p', `输出语言：${data.output_language}`, 'muted'))
-    if (data.review_issues?.length) {
-      body.append(node('h4', '本轮审核意见'))
-      for (const issue of data.review_issues) body.append(node('p', [issue.reason, issue.suggestion].filter(Boolean).join('；')))
-    }
-    const record = disclosure(`${title}-record`, '完整输入记录')
-    payload(record.body, title, data); body.append(record.details)
-    const copyInput = copyControl(`复制${title}`, () => JSON.stringify(data, null, 2))
-    body.append(copyInput)
+    record(body, title, data, false)
   }
-  const outputContent = (body, result) => {
-    renderer.renderStepOutput?.(body, result, tools)
-    if (result?.review) {
-      body.append(node('h4', `审核结论：${result.review.status === 'passed' ? '通过' : '未通过'}`))
-      for (const issue of result.review.issues || []) body.append(node('p', [issue.reason, issue.suggestion].filter(Boolean).join('；')))
+  // 输出里指回输入、执行单元和已保存副本的引用不再重复展开。
+  const outputValue = result => result && typeof result === 'object' && !Array.isArray(result) ? Object.fromEntries(Object.entries(result).filter(([key]) => !['input_ref', 'accepted_ref', 'unit_ref'].includes(key))) : result
+  /** 资料准备：只显示准备好的资料。 */
+  const preparedContent = (body, data) => {
+    const result = data.result
+    if (result === null || result === undefined) { body.append(node('p', '该步骤未保存准备结果。', 'muted')); return }
+    if (result && typeof result === 'object' && result.materials) { record(body, '准备的资料', { materials: result.materials }, false); return }
+    // 文字任务的资料在各执行单元里：读出执行清单，逐个列出单元及其资料。
+    if (result && typeof result === 'object' && fileRefPattern.test(result.manifest_ref || '') && loadFile) {
+      const holder = node('div'); body.append(holder)
+      loadFile(result.manifest_ref).then(text => { const manifest = JSON.parse(text); record(holder, '准备的资料', { stage: manifest.stage, materials: manifest.units.map(unit => unit.ref) }, false) }).catch(() => record(holder, '准备的资料', result, false))
+      return
     }
-    const record = disclosure('output-record', '完整输出记录'); payload(record.body, '步骤输出', result); body.append(record.details)
+    record(body, '准备的资料', result, false)
   }
-  const exchangeContent=(body,data)=>{
-    const exchange=data.model_exchange
-    if(!exchange){body.append(node('p','当次模型交互详情暂不可用。','muted'));return}
-    const section=title=>{const el=node('section',undefined,'exchange-section');el.append(node('h4',title));body.append(el);return el}
-    const messages=(container,rows,prefix)=>{
-      for(const [index,message]of (rows||[]).entries()){
-        const role={system:'系统规则',developer:'开发指令',user:'任务或反馈',assistant:'模型消息',tool:'工具结果'}[message.role]||'消息'
-        const received=prefix==='received',fields=['content','tool_calls','refusal'].filter(key=>message[key]!==null&&message[key]!==undefined&&message[key]!==''&&(!Array.isArray(message[key])||message[key].length))
-        const item=disclosure(`${prefix}-${index}`,`${index+1}. ${role}（${message.role}）${received&&fields.length?` - ${fields.join(' + ')}`:''}`,received)
-        if(received&&fields.length)for(const field of fields)payload(item.body,field,message[field]);else payload(item.body,'消息',message)
-        container.append(item.details)
-      }
+  const modelInputContent = (body, data) => {
+    const exchange = data.model_exchange
+    if (!exchange) { if (data.input !== null && data.input !== undefined) record(body, '模型输入', data.input, false); else body.append(node('p', '该步骤未保存可读取的输入。', 'muted')); return }
+    if (exchange.request.error) body.append(node('p', exchange.request.error, 'error'))
+    if (exchange.request.messages) record(body, '模型输入', { model: exchange.request.model || undefined, messages: exchange.request.messages.map(message => ({ ...message, content: jsonValue(message.content) })) }, false)
+    else if (!exchange.request.error) body.append(node('p', '当次发送给模型的消息未保存。', 'muted'))
+  }
+  const modelOutputContent = (body, data) => {
+    const exchange = data.model_exchange
+    if (!exchange) { if (Object.hasOwn(data, 'result') && data.result !== null) record(body, '模型输出', outputValue(data.result), false); else body.append(node('p', '该步骤没有保存输出。', 'muted')); return }
+    if (exchange.response.error) body.append(node('p', exchange.response.error, 'error'))
+    const messages = (exchange.response.messages || []).map(message => ({ ...(message.content ? { content: jsonValue(message.content) } : {}), ...(message.tool_calls?.length ? { tool_calls: message.tool_calls.map(call => ({ name: call.function?.name, arguments: jsonValue(call.function?.arguments) })) } : {}), ...(message.refusal ? { refusal: message.refusal } : {}) }))
+    if (messages.length) record(body, '模型输出', messages.length === 1 ? messages[0] : messages, false)
+    else if (!exchange.response.error) body.append(node('p', '尚无模型返回记录。', 'muted'))
+  }
+  const toolResultContent = (body, data) => {
+    const exchange = data.model_exchange
+    if (!exchange?.tools.length) { body.append(node('p', exchange?.response.error ? '无可恢复的当轮工具执行记录。' : '本轮模型没有发起工具调用。', 'muted')); return }
+    for (const tool of exchange.tools) {
+      const state = { done: '已返回', failed: '执行失败', pending: '未记录返回', unknown: '调用记录缺失' }[tool.status]
+      body.append(node('h4', `${tool.name} · ${state}`))
+      if (tool.result) record(body, `${tool.name} 结果`, jsonValue(tool.result.content), false)
+      else body.append(node('p', '没有该工具的返回记录，不能认定执行完成。', 'muted'))
     }
-    const request=section('1. 发送给模型');request.append(node('p',`模型：${exchange.request.model||'未记录'} · ${exchange.request.messages?.length??0} 条消息`,'muted'))
-    request.append(node('p','当次实际发送的完整消息，包含系统规则、任务索引和已进入本轮上下文的历史消息。','muted'))
-    if(exchange.request.error)request.append(node('p',exchange.request.error,'error'));messages(request,exchange.request.messages,'sent')
-    const response=section('2. 模型返回');if(exchange.response.error)response.append(node('p',exchange.response.error,'error'))
-    messages(response,exchange.response.messages,'received')
-    const tools=section('3. 程序执行工具')
-    if(!exchange.tools.length)tools.append(node('p',exchange.response.error?'无可恢复的当轮工具执行记录。':'本轮模型没有发起工具调用。','muted'))
-    for(const [index,tool]of exchange.tools.entries()){
-      const state={done:'已返回',failed:'执行失败',pending:'未记录返回',unknown:'调用记录缺失'}[tool.status]
-      const item=disclosure(`tool-${index}`,`${tool.name} · ${state}`,true);if(tool.id)item.body.append(node('p',`调用 ID：${tool.id}`,'muted'))
-      const readableJSON=value=>{if(typeof value!=='string')return value;try{return JSON.parse(value)}catch{return value}}
-      if(tool.arguments!==undefined)payload(item.body,'工具参数',readableJSON(tool.arguments))
-      if(tool.result){payload(item.body,'程序执行结果',readableJSON(tool.result.content));const raw=disclosure(`raw-tool-${index}`,'原始工具返回消息');payload(raw.body,'原始消息',tool.result);item.body.append(raw.details)}else item.body.append(node('p','没有该工具的返回记录，不能认定执行完成。','muted'))
-      tools.append(item.details)
-    }
-    if(exchange.tools.some(tool=>tool.result)||exchange.program_messages.length)tools.append(node('p','工具结果及程序反馈会作为后续轮次的上下文；是否实际发送，以后续步骤的“发送给模型”记录为准。','muted'))
-    if(exchange.program_messages.length)payload(tools,'程序补充反馈',exchange.program_messages)
-    const files=disclosure('exchange-files','关联文件与步骤元数据')
-    if(exchange.request.ref)payload(files.body,'本轮模型输入消息',exchange.request.ref)
-    if(exchange.response.ref)payload(files.body,'模型返回与工具执行记录',exchange.response.ref)
-    if(data.input)payload(files.body,'执行单元与短剧快照引用',data.input)
-    if(data.result)payload(files.body,'步骤保存结果',data.result)
-    body.append(files.details)
+    if (exchange.program_messages.length) record(body, '程序补充反馈', exchange.program_messages.map(message => ({ ...message, content: jsonValue(message.content) })))
   }
   const lazy = (item, message, render) => {
     let loaded = false, loading = false
@@ -196,20 +197,28 @@ export function createTaskOperation(document, { loadMessage, getMessage, copy, l
           item.summary.append(status)
         }
         if (step.issue_summary || (['failed', 'rejected'].includes(step.status) && step.reason)) item.summary.append(node('span', step.issue_summary || step.reason, 'line muted'))
+        // 按时间顺序分条：资料准备；模型输入、模型输出、工具结果各一条；其余步骤一条，内含输入和输出。
+        const prepare = step.step_kind === 'prepare', media = step.step_kind === 'execute' && ['asset_preparation', 'video_render'].includes(step.node_type || group.context.node_type), split = Boolean(step.model_call) || media
+        const round = step.round ? `（修订${step.round}）` : '', name = step.step_name || step.title
+        if (prepare) item.summary.querySelector('.line').textContent = `${step.seq}. 资料准备`
+        if (split) item.summary.querySelector('.line').textContent = `${step.seq}. 模型输入 · ${name}${round}`
+        if (!prepare && !split) item.summary.querySelector('.line').textContent = `${step.seq}. 程序执行 · ${name}${round}`
         lazy(item, step, (body, data) => {
           if (data.reason) body.append(node('p', data.reason))
-          if(step.model_call){exchangeContent(body,data);return}
-          if (data.input !== null && data.input !== undefined) inputContent(body, data.input, '步骤输入')
-          else body.append(node('p', '该步骤未保存可读取的输入。', 'muted'))
-          if (Object.hasOwn(data, 'result')) outputContent(body, data.result)
+          if (prepare) { preparedContent(body, data); return }
+          if (split) { modelInputContent(body, data); return }
+          // 指回执行清单和执行单元的引用在资料准备里已经列过，程序步骤不再重复展开。
+          const plain = value => { const next = outputValue(value); if (next && typeof next === 'object' && !Array.isArray(next)) delete next.manifest_ref; return next }
+          const shownInput = plain(data.input), hasInput = shownInput !== null && shownInput !== undefined && !(typeof shownInput === 'object' && !Object.keys(shownInput).length), hasOutput = Object.hasOwn(data, 'result') && data.result !== null && data.result !== undefined
+          if (hasOutput) renderer.renderStepOutput?.(body, data.result, tools)
+          if (hasInput || hasOutput) record(body, '步骤记录', hasInput && hasOutput ? { input: shownInput, output: plain(data.result) } : hasInput ? { input: shownInput } : plain(data.result), false)
+          else body.append(node('p', '该步骤未保存可读取的记录。', 'muted'))
         })
         process.body.append(item.details)
-        if(step.model_call){
-          const summary=node('div',undefined,'exchange-overview');summary.setAttribute('aria-label',`第${step.seq}步模型交互`)
-          const calls=(step.activities||[]).filter(activity=>activity.tool!=='more'),extra=(step.activities||[]).find(activity=>activity.tool==='more')
-          const returned=calls.length?`工具调用 · ${calls.map(activity=>`${activity.tool} — ${activity.title}`).join('；')}${extra?`；${extra.title}`:''}`:step.activity_notice?'工具调用记录暂不可读取':step.model_call.response_ref?'未记录工具调用，展开查看返回内容':'尚无模型返回记录'
-          const executed=calls.length?calls.map(activity=>`${activity.tool} · ${{done:'已完成',failed:'失败',pending:'尚未确认返回'}[activity.status]||'状态未确认'}${activity.detail?` · ${activity.detail}`:''}`).join('；'):step.activity_notice?'执行记录暂不可读取':'无已记录操作'
-          summary.append(node('p',`发送 · ${step.model_call.goal||group.goal||group.name}${step.model_call.request_ref?'':'（请求消息未保存）'}`,'muted'),node('p',`模型返回 · ${returned}`,'muted'),node('p',`工具执行 · ${executed}`,'muted'));process.body.append(summary)
+        if (split) {
+          const calls = (step.activities || []).filter(activity => activity.tool !== 'more'), part = (key, caption, render) => { const row = disclosure(`step:${step.id}:${key}`, caption, opened.get(`step:${step.id}:${key}`)); row.details.className = 'step-part'; lazy(row, step, render); process.body.append(row.details) }
+          part('output', `模型输出 · ${name}${round}${calls.length ? ` · tool_call：${calls.map(activity => activity.tool).join('、')}` : ''}`, modelOutputContent)
+          if (step.model_call && (calls.length || !step.activities)) part('tools', `工具结果${calls.length ? ` · ${calls.map(activity => `${activity.tool}（${{ done: '已完成', failed: '失败', pending: '未确认返回' }[activity.status] || '状态未确认'}${activity.detail ? `，${activity.detail}` : ''}）`).join('、')}` : ''}`, toolResultContent)
         }
         if(!step.model_call&&step.activities?.length){
           const events=node('ol',undefined,'activity-events');events.setAttribute('aria-label',`第${step.seq}步实际操作`)

@@ -11,7 +11,7 @@ const shotMaterial=p=>shotAssets(p),currentAssets=p=>({assets:Object.fromEntries
 const asset=(id,name)=>({id,name,description:'描述',image_ids:[],selected_image_id:null})
 function project(){
  const p=createProjectDocument({id:'p_assets',name:'资产设定'})
- p.script_adaptation.data={title:'完整剧本',chapters:[{id:'chapter_one',title:'开场',scenes:[{scene_number:1,location:'武家堂屋',time:'日',interior_exterior:'内景',body:'artifacts/s1.txt'},{scene_number:2,location:'武家堂屋',time:'夜',interior_exterior:'内景',body:'artifacts/s2.txt'},{scene_number:3,location:'紫石街',time:'日',interior_exterior:'外景',body:'artifacts/s3.txt'}]}]}
+ p.script_adaptation.data={title:'完整剧本',episodes:[{id:'episode_one',title:'开场',scenes:[{scene_number:1,location:'武家堂屋',time:'日',interior_exterior:'内景',estimated_seconds:60,body:'artifacts/s1.txt'},{scene_number:2,location:'武家堂屋',time:'夜',interior_exterior:'内景',estimated_seconds:60,body:'artifacts/s2.txt'},{scene_number:3,location:'紫石街',time:'日',interior_exterior:'外景',estimated_seconds:60,body:'artifacts/s3.txt'}]}]}
  p.script_adaptation.state.status='confirmed';p.script_adaptation.state.product_revision=1
  p.asset_library.characters=[{...asset('wusong','武松／武二郎'),image_ids:['img_ws'],selected_image_id:'img_ws',voice_profile:{description:'低沉',reference_audio_ref:'artifacts/voice.wav',revision:2}}]
  p.asset_library.scenes=[{...asset('hall','武家堂屋'),image_ids:['img_hall'],selected_image_id:null,layout:'方桌居中',entrances:'正门',landmarks:'神龛'}]
@@ -35,7 +35,7 @@ test('资产设定节点位于剧本改编与文字分镜之间，模型契约�
 test('剧本场次地点按地点和内外景去重，保留时间与出现场次',()=>{
  const rows=sceneLocations(project().script_adaptation.data)
  assert.deepEqual(rows.map(row=>[row.location,row.interior_exterior,row.times]),[['武家堂屋','内景',['日','夜']],['紫石街','外景',['日']]])
- assert.deepEqual(rows[0].scenes,['第1章第1场','第1章第2场'])
+ assert.deepEqual(rows[0].scenes,['第1集第1场','第1集第2场'])
 })
 
 test('同名资产保留ID、图片与声线，新增分配ID，未列出且未引用的资产移除，造型不受影响',()=>{
@@ -55,7 +55,7 @@ test('未再收录但仍被现有分镜引用的旧资产暂时保留，无用�
  const p=project(),look=(id,name,props)=>({...asset(id,name),character_id:'wusong',clothing_ids:[],prop_ids:props,hair_and_makeup:''})
  p.asset_library.props.push(asset('cup','茶碗'),asset('stick','哨棒'))
  p.asset_library.character_looks=[look('look_used','行路装',['basket']),look('look_idle','闲置装',['cup'])]
- const shot=prop=>({sequence:1,scene_id:'hall',characters:[{character_id:'wusong',look_id:'look_used'}],props:prop?[{prop_id:prop,holder_character_id:null}]:[],beats:[{dialogues:[{speaker_id:'wusong'}]}]})
+ const shot=prop=>({sequence:1,scene_id:'hall',area:'',background:'',lighting:'',camera_side:'',extras:'',characters:[{character_id:'wusong',look_id:'look_used'}],props:prop?[{prop_id:prop,holder_character_id:null}]:[],beats:[{dialogues:[{speaker_id:'wusong'}]}]})
  p.shot_design.shots=[shot('stick')]
  const next=structuredClone(p);applyCandidate(next,{},compileCandidate({},p,{assets:definitions()}))
  assert.deepEqual(next.asset_library.props.map(row=>row.id),['basket','stick'],'被镜头或镜头所用造型引用的保留，无引用的茶碗删除')
@@ -82,7 +82,7 @@ test('资产设定依赖已确认剧本；分镜依赖资产设定，分镜新�
  p.node_states.asset_design.status='confirmed'
  assert.equal((await prepareShots(null,p,{})).length,1)
  const next=structuredClone(p)
- applyShots(next,{},{assets:{characters:[],clothing:[],props:[asset('teapot','茶壶')],scenes:[],character_looks:[]},shots:[{id:'shot_1',sequence:1,revision:1,script_revision:1,scene_id:'hall',characters:[],props:[{prop_id:'teapot',holder_character_id:null,opening_state:''}],reference_images:[],beats:[{id:'beat_1',duration_seconds:3,action:'',camera:'',scene_changes:'',effects:'',dialogues:[],soundscape:'',music:''}]}],requirements:[]})
+ applyShots(next,{},{assets:{characters:[],clothing:[],props:[asset('teapot','茶壶')],scenes:[],character_looks:[]},shots:[{id:'shot_1',sequence:1,revision:1,script_revision:1,scene_id:'hall',area:'',background:'',lighting:'',camera_side:'',extras:'',characters:[],props:[{prop_id:'teapot',holder_character_id:null,opening_state:''}],reference_images:[],beats:[{id:'beat_1',duration_seconds:3,action:'',shot_size:'',camera:'',camera_movement:'',composition:'',scene_changes:'',effects:'',dialogues:[],soundscape:'',music:''}]}],requirements:[]})
  assert.equal(next.node_states.asset_design.status,'confirmed');assert.match(next.node_states.asset_design.reason,/分镜新增资产：茶壶/)
 })
 
@@ -90,7 +90,10 @@ test('真实制作链先资产设定再分镜，名称引用资产设定中的�
  const f=await fixture(t),before=await f.project()
  for(const stage of ['source_analysis','script_adaptation','asset_design'])await f.run(stage)
  assert.equal((await f.project()).node_states.asset_design.status,'confirmed')
- await f.run('shot_design')
+ const shotRun=await f.run('shot_design')
+ // 准备步骤的执行单元里已带本次资料，准备记录可直接列出。
+ const prepared=shotRun.steps.find(step=>step.kind==='prepare'),manifest=JSON.parse((await f.projects.documents.readArtifact(f.context.projectId,prepared.result.manifest_ref)).toString()),preparedUnit=JSON.parse((await f.projects.documents.readArtifact(f.context.projectId,manifest.units[0].ref)).toString())
+ assert.ok(preparedUnit.material.script.episodes[0].scenes.length);assert.ok(preparedUnit.material.assets);assert.ok(preparedUnit.material.frame.aspect_ratio)
  const p=await f.project()
  assert.equal(p.node_states.asset_design.status,'confirmed');assert.match(p.node_states.asset_design.reason,/分镜新增资产：战袍/)
  await assert.rejects(f.edit({kind:'confirm_stage',stage:'asset_design',expected_revision:p.node_states.asset_design.product_revision}),/不提供人工确认/)
@@ -101,4 +104,40 @@ test('真实制作链先资产设定再分镜，名称引用资产设定中的�
  const call=f.calls.find(row=>row.stage==='asset_design'&&row.action==='generate'),catalog=JSON.parse(call.messages[1].content)
  assert.deepEqual(catalog.unit.material.scene_locations.map(row=>row.location),['营帐'])
  assert.doesNotMatch(JSON.stringify(catalog.unit.material),/image_ids|reference_audio_ref|fixture_zhang/)
+})
+
+test('按集执行资产设定：已有资产保留原定义并记入本集，只新增缺少的；其他资产不受影响',async()=>{
+ const p=project();p.script_adaptation.data.episodes.push({id:'episode_two',title:'第二集',scenes:[{scene_number:1,location:'紫石街',time:'夜',interior_exterior:'外景',estimated_seconds:60,body:'artifacts/s4.txt'}]})
+ const units=await prepareText({},p,{unit_id:'episode_two'});assert.equal(units.length,1);assert.equal(units[0].episode_id,'episode_two')
+ await assert.rejects(prepareText({},p,{unit_id:'missing'}),/指定集不存在/)
+ const output={assets:{characters:[{name:'武松',description:'被模型改写的描述',voice_description:'改写'}],clothing:[],props:[],scenes:[{name:'紫石街',description:'热闹街市',layout:'长街',entrances:'两端',landmarks:'牌坊'}]}}
+ const candidate=compileCandidate(units[0],p,output)
+ assert.equal(candidate.assets.characters[0].description,'描述');assert.equal(candidate.assets.characters[0].id,'wusong')
+ const next=structuredClone(p);applyCandidate(next,units[0],candidate);assertProjectDocument(next)
+ assert.deepEqual(next.asset_library.characters.map(row=>[row.id,row.description,row.image_ids]),[['wusong','描述',['img_ws']]])
+ assert.deepEqual(next.asset_library.scenes.map(row=>row.name),['武家堂屋','紫石街']);assert.deepEqual(next.asset_library.props.map(row=>row.id),['basket'])
+ const street=next.asset_library.scenes[1].id;assert.deepEqual(next.episode_assets,[{episode_id:'episode_two',asset_ids:['wusong',street]}])
+ // 同一集重新执行覆盖本集记录，不重复新增
+ const again=structuredClone(next);applyCandidate(again,units[0],compileCandidate(units[0],next,{assets:{characters:[],clothing:[],props:[],scenes:[output.assets.scenes[0]]}}))
+ assert.deepEqual(again.episode_assets,[{episode_id:'episode_two',asset_ids:[street]}]);assert.equal(again.asset_library.scenes.length,2)
+ assert.throws(()=>applyCandidate(structuredClone(next),units[0],{assets:{characters:[],clothing:[],props:[],scenes:[]}}),/本集资产不能为空/)
+})
+
+test('按集分镜只拿本集资产及其人物造型；没有本集记录时拿全剧资产',async()=>{
+ const {prepareUnit}=await import('../src/node_box/shot_design/runtime/pipeline.js')
+ const p=project();p.asset_library.character_looks=[{...asset('look_ws','武松常服'),character_id:'wusong',clothing_ids:[],prop_ids:[],hair_and_makeup:''}]
+ const files=new Map(),self={projects:{documents:{readArtifact:async()=>Buffer.from('正文'),writeArtifact:async(id,body)=>{files.set('u',body);return 'u'}}}},ctx={signal:new AbortController().signal}
+ const unit={id:'u1',kind:'shots',context_mode:'complete',episode_id:'episode_one'}
+ let prepared=await prepareUnit.call(self,ctx,p,unit);assert.deepEqual(prepared.unit.material.assets.props.map(row=>row.name),['竹筐']);assert.equal(prepared.unit.material.script.episode_number,1)
+ p.episode_assets=[{episode_id:'episode_one',asset_ids:['wusong','hall']}]
+ prepared=await prepareUnit.call(self,ctx,p,unit)
+ assert.deepEqual(prepared.unit.material.assets.props,[]);assert.deepEqual(prepared.unit.material.assets.characters.map(row=>row.name),['武松／武二郎']);assert.deepEqual(prepared.unit.material.assets.character_looks.map(row=>row.name),['武松常服'])
+})
+
+test('一个节拍只写一个机位：机位字段里写了切换的分镜被退回',()=>{
+ const next=createProjectDocument({id:'p_camera',name:'机位'})
+ const beat=camera=>({id:'beat_1',duration_seconds:3,action:'抬头',shot_size:'近景',camera,camera_movement:'固定',composition:'',scene_changes:'',effects:'',dialogues:[],soundscape:'',music:''})
+ const shots=camera=>({assets:{characters:[],clothing:[],props:[],scenes:[],character_looks:[]},shots:[{id:'shot_1',sequence:1,revision:1,script_revision:1,scene_id:null,area:'',background:'',lighting:'',camera_side:'',extras:'',characters:[],props:[],reference_images:[],beats:[beat(camera)]}]})
+ assert.throws(()=>applyShots(structuredClone(next),{episode_id:'episode_one'},shots('正面平拍，随后切到手部特写')),/镜头 1 节拍 1 的机位里写了切换。一个节拍只写一个机位/)
+ const saved=structuredClone(next);applyShots(saved,{episode_id:'episode_one'},shots('正面平拍'));assert.equal(saved.shot_design.shots[0].beats[0].camera,'正面平拍')
 })

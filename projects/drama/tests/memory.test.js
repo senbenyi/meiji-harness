@@ -32,7 +32,7 @@ test('记忆并发冲突、同主题更新、归档恢复、删除及历史清�
 })
 
 test('文本按索引读取冻结记忆；运行中更新不影响独立审核，新任务使用新版本',async t=>{
- let changed=false;const seen=[],f=await fixture(t,{script:'第一章\n张飞进入营帐。',author:async(body,ctx)=>{
+ let changed=false;const seen=[],f=await fixture(t,{script:'第一集\n张飞进入营帐。',author:async(body,ctx)=>{
   const catalog=JSON.parse(body.messages[1].content);if(catalog.stage==='script_adaptation')return defaultAuthor(body,ctx);seen.push({stage:catalog.stage,action:catalog.action,messages:body.messages,catalog});const calls=body.messages.flatMap(m=>m.tool_calls||[])
   const index=catalog.input.memory.index
   if(index.entries.length&&!calls.some(c=>c.function.name==='read_memory')){
@@ -48,7 +48,7 @@ test('文本按索引读取冻结记忆；运行中更新不影响独立审核�
 })
 
 test('记忆变更后失败续接沿用原快照，分页检索不会把所有正文注入',async t=>{
- let fail=true;const f=await fixture(t,{script:'第一章\n张飞进入营帐。',author:async(body,ctx)=>{const catalog=JSON.parse(body.messages[1].content);if(fail&&catalog.stage==='shot_design'&&catalog.action==='review')throw new Error('审核中断');return defaultAuthor(body,ctx)}})
+ let fail=true;const f=await fixture(t,{script:'第一集\n张飞进入营帐。',author:async(body,ctx)=>{const catalog=JSON.parse(body.messages[1].content);if(fail&&catalog.stage==='shot_design'&&catalog.action==='review')throw new Error('审核中断');return defaultAuthor(body,ctx)}})
  await remember(f,'engineering','tone','旧偏好');await f.run('source_analysis');await f.run('script_adaptation');const start=await f.production.run('shot_design',{}, {...f.context,requestId:randomUUID()}),failed=await f.production.wait(start.group_id);assert.equal(failed.status,'failed');const ref=failed.tasks[0].metadata.memory_snapshot_ref;await remember(f,'engineering','tone','新偏好');fail=false;const resumed=await f.run('shot_design',{resume_of:start.group_id});assert.equal(resumed.tasks[0].metadata.memory_snapshot_ref,ref)
  const snapshot=JSON.parse((await f.projects.documents.readArtifact(f.context.projectId,ref)).toString());assert.equal(snapshot.entries[0].content,'旧偏好')
  for(let i=0;i<23;i++)await remember(f,'project','key'+i,'正文'+i,{stages:['shot_design']});const current=await f.projects.memories.capture(f.context,'shot_design'),page=searchMemory(current);assert.equal(page.entries.length,20);assert.equal(page.total,24);assert.equal(searchMemory(current,{query:'正文22'}).entries[0].key,'key22');assert.ok(!JSON.stringify(page).includes('正文22'));await assert.rejects(mediaMemory(f.projects,{node_type:'video_render',metadata:{project_id:f.context.projectId,memory_snapshot_ref:ref}}),/不属于当前任务/)
@@ -61,7 +61,7 @@ test('记忆harness-http验证会话、请求标识、冲突；工程偏好只�
 })
 
 test('图片使用适用记忆，视频直接发送已编译提示词并保留冻结记忆记录',async t=>{
- const f=await fixture(t,{script:'第一章\n张飞进入营帐。'});await remember(f,'engineering','visual','工程色调TOKEN_ENGINE',{stages:['asset_preparation']});await remember(f,'project','visual','本短剧色调TOKEN_PROJECT',{stages:['asset_preparation']});await remember(f,'project','voice','稳定声线TOKEN_VOICE',{stages:['video_render']});await remember(f,'project','plan','只影响规划TOKEN_PLAN',{stages:['script_adaptation']})
+ const f=await fixture(t,{script:'第一集\n张飞进入营帐。'});await remember(f,'engineering','visual','工程色调TOKEN_ENGINE',{stages:['asset_preparation']});await remember(f,'project','visual','本短剧色调TOKEN_PROJECT',{stages:['asset_preparation']});await remember(f,'project','voice','稳定声线TOKEN_VOICE',{stages:['video_render']});await remember(f,'project','plan','只影响规划TOKEN_PLAN',{stages:['script_adaptation']})
  for(const stage of ['source_analysis','script_adaptation','shot_design','asset_preparation'])await f.run(stage)
  const images=f.requests.filter(r=>r.path==='/images/generations');assert.ok(images.length);assert.ok(images.every(r=>r.body.prompt.includes('TOKEN_PROJECT')&&!r.body.prompt.includes('TOKEN_ENGINE')&&!r.body.prompt.includes('TOKEN_PLAN')))
  let p=await f.project();for(const key of ['scenes','character_looks'])for(const asset of p.asset_library[key])await f.edit({kind:'image_select',stage:'asset_preparation',target_id:asset.id,image_id:asset.image_ids[0]});p=await f.project();assert.equal(projectNodeStates(await f.project()).asset_preparation.status,'confirmed')

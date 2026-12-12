@@ -11,6 +11,9 @@ import {changeRuleBook,ruleDocument,effectiveRules} from '../src/drama_runtime/r
 import {createRulesDetail} from '../src/client/ui/rules-detail.js'
 import {defaultRuleBook} from '../src/node_box/shared/agent/rules.js'
 const tick=()=>new Promise(r=>setImmediate(r))
+// 剧集制作下的步骤是分集tab里的子tab：先进入“剧集制作”分类，再点对应步骤。
+function openStep(root,stage){if(!root.querySelector(`.production-episode-steps [data-stage=${stage}]`))root.querySelector('[data-group=episodes]').click();root.querySelector(`.production-episode-steps [data-stage=${stage}]`).click()}
+
 test('剧本面板保留执行意见，并将当前输入作为本次需求提交',async t=>{
  const {root}=fixture(t),p=createProjectDocument({id:'p_context_ui',name:'剧本'})
  p.script_adaptation.state.opinion='OLD_UI_OPINION'
@@ -23,36 +26,42 @@ test('剧本面板保留执行意见，并将当前输入作为本次需求提�
  assert.equal(sent.length,1);assert.equal(sent[0].instruction,'DRAFT_UI_OPINION');assert.equal(sent[0].regenerate,true)
 })
 function fixture(t){const dom=new JSDOM('<main/>'),previous=globalThis.document;dom.window.HTMLDialogElement.prototype.show=function(){this.open=true};dom.window.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new dom.window.Event('close'))};globalThis.document=dom.window.document;t.after(()=>{globalThis.document=previous;dom.window.close()});return {dom,root:document.querySelector('main')}}
-test('左侧九个制作tab对齐文档顺序，默认改编规划，键盘切换与内容对应',async t=>{
+test('左侧四个一级分类，剧集制作下是分集tab和步骤子tab，键盘切换与内容对应',async t=>{
  const {dom,root}=fixture(t),p=createProjectDocument({id:'p_ui',name:'新流程'}),view=createProjectDocumentView(root,{project:p,save:async()=>p,request:async()=>({body:''})});t.after(()=>view.dispose())
  const design=JSON.parse(await readFile(new URL('../docs/data/a_drama_detail.json',import.meta.url),'utf8'))
- const tabs=()=>[...root.querySelectorAll('[role=tab]')],selected=()=>root.querySelector('[aria-selected=true]')
+ const tabs=()=>[...root.querySelectorAll('.production-step-nav [role=tab]')],steps=()=>[...root.querySelectorAll('.production-episode-steps [role=tab]')],selected=()=>root.querySelector('.production-step-nav [aria-selected=true]')
  assert.equal(root.querySelector('[role=tablist]').getAttribute('aria-orientation'),'vertical')
- assert.deepEqual(tabs().map(tab=>tab.dataset.node),Object.keys(design.data))
- assert.deepEqual(tabs().map(tab=>tab.dataset.stage),['script_adaptation','asset_design','shot_design','asset_preparation','clip_arrangement','video_prompt','video_render','editing','delivery'])
- assert.equal(tabs()[0].querySelector('.production-step-title').textContent,'1. 剧本改编')
- assert.equal(tabs()[1].querySelector('.production-step-title').textContent,'2. 资产设定')
- assert.equal(tabs()[2].querySelector('.production-step-title').textContent,'3. 分镜')
- assert.equal(tabs()[3].querySelector('.production-step-title').textContent,'4. 核心资产准备')
- assert.equal(tabs()[5].querySelector('.production-step-title').textContent,'6. 视频提示词')
+ assert.deepEqual(tabs().map(tab=>tab.dataset.group),['script_adaptation','episodes','asset_design','asset_preparation'])
+ assert.deepEqual(tabs().map(tab=>tab.querySelector('.production-step-title').textContent),['1. 剧本改编','2. 剧集制作','3. 资产设定','4. 参考图'])
  assert.equal(root.querySelector('[data-stage=reference_binding]'),null)
- assert.equal(selected().dataset.stage,'script_adaptation')
- assert.equal(root.querySelector('.production-workflow-heading span').textContent,'9 个步骤')
+ assert.equal(selected().dataset.stage,'script_adaptation');assert.equal(steps().length,0)
+ assert.equal(root.querySelector('.production-workflow-heading span').textContent,'4 个分类')
  assert.deepEqual([...root.querySelector('.production-workflow').children].slice(0,3).map(node=>node.className),['production-project-nav-title','production-project-nav','production-workflow-heading'])
- for(const tab of tabs()){
-  tab.click()
-  assert.equal(root.querySelector('.production-section').dataset.nodeType,tab.dataset.stage)
-  assert.equal(root.querySelector('[role=tabpanel]').getAttribute('aria-labelledby'),'step-'+tab.dataset.stage)
-  assert.ok([...root.querySelectorAll('button')].some(b=>b.textContent===(tab.dataset.stage==='script_adaptation'?'人工创建剧本':'人工编辑产物')))
+ for(const id of ['script_adaptation','asset_design','asset_preparation']){
+  root.querySelector(`[data-group=${id}]`).click()
+  assert.equal(root.querySelector('.production-section').dataset.nodeType,id);assert.equal(root.querySelector('[role=tabpanel]').getAttribute('aria-labelledby'),'group-'+id)
+  assert.ok([...root.querySelectorAll('button')].some(b=>b.textContent===(id==='script_adaptation'?'人工创建剧本':'人工编辑产物')))
  }
+ assert.equal(root.querySelector('.production-section h3').textContent,'参考图')
+ root.querySelector('[data-group=episodes]').click()
+ assert.deepEqual(steps().map(tab=>tab.textContent),['资产提取','分镜','分片编排','视频提示词','视频生成','视频剪辑','分集导出'])
+ assert.deepEqual([...new Set([...tabs().map(tab=>tab.dataset.node).filter(Boolean),...steps().map(tab=>tab.dataset.node)])].sort(),Object.keys(design.data).sort())
+ assert.match(root.querySelector('.production-episode-empty').textContent,/还没有剧本/);assert.equal(root.querySelector('.production-episode-tabs'),null)
+ for(const tab of steps().map(tab=>tab.dataset.stage)){
+  root.querySelector(`.production-episode-steps [data-stage=${tab}]`).click()
+  assert.equal(root.querySelector('.production-section').dataset.nodeType,tab);assert.equal(root.querySelector('[role=tabpanel]').getAttribute('aria-labelledby'),'step-'+tab)
+  assert.equal(root.querySelector('.production-episode-steps [aria-selected=true]').dataset.stage,tab)
+ }
+ const stepKey=value=>root.querySelector('.production-episode-steps [aria-selected=true]').dispatchEvent(new dom.window.KeyboardEvent('keydown',{key:value,bubbles:true}))
+ stepKey('Home');assert.equal(root.querySelector('.production-section').dataset.nodeType,'asset_design');assert.equal(root.querySelector('.production-section h3').textContent,'资产提取')
+ stepKey('ArrowRight');assert.equal(root.querySelector('.production-section').dataset.nodeType,'shot_design')
  const key=value=>selected().dispatchEvent(new dom.window.KeyboardEvent('keydown',{key:value,bubbles:true}))
- key('Home');assert.equal(selected().dataset.stage,'script_adaptation')
- key('ArrowDown');assert.equal(selected().dataset.stage,'asset_design')
- key('ArrowDown');assert.equal(selected().dataset.stage,'shot_design')
- key('ArrowDown');assert.equal(selected().dataset.stage,'asset_preparation')
- key('End');assert.equal(selected().dataset.stage,'delivery')
- key('ArrowDown');assert.equal(selected().dataset.stage,'script_adaptation')
- key('ArrowUp');assert.equal(selected().dataset.stage,'delivery')
+ key('Home');assert.equal(selected().dataset.group,'script_adaptation')
+ key('ArrowDown');assert.equal(selected().dataset.group,'episodes');assert.equal(root.querySelector('.production-section').dataset.nodeType,'shot_design','回到剧集制作时停在上次的步骤')
+ key('ArrowDown');assert.equal(selected().dataset.group,'asset_design')
+ key('End');assert.equal(selected().dataset.group,'asset_preparation')
+ key('ArrowDown');assert.equal(selected().dataset.group,'script_adaptation')
+ key('ArrowUp');assert.equal(selected().dataset.group,'asset_preparation')
  assert.equal(document.activeElement,selected())
  root.querySelector('[data-stage=project]').click()
  assert.equal(selected(),null);assert.equal(root.querySelectorAll('[role=tab][tabindex="0"]').length,1)
@@ -63,7 +72,7 @@ test('文档剪辑导出节点映射原运行功能，未知选择回到首个ta
  const {root}=fixture(t),p=createProjectDocument({id:'p_alias',name:'节点映射'})
  for(const [key,id,title]of [['video_editing','editing','视频剪辑'],['video_delivery','delivery','分集导出'],['reference_binding','script_adaptation','剧本改编'],['unknown','script_adaptation','剧本改编']]){
   const state={documentStage:key},view=createProjectDocumentView(root,{project:p,state})
-  assert.equal(state.documentStage,id);assert.equal(root.querySelector('[aria-selected=true]').dataset.stage,id)
+  assert.equal(state.documentStage,id);assert.ok(root.querySelector(`[aria-selected=true][data-stage=${id}]`))
   assert.equal(root.querySelector('.production-section h3').textContent,title)
   view.dispose()
  }
@@ -166,7 +175,7 @@ test('详情页不会被项目刷新打断，返回后迟到规则响应不覆�
 test('流程状态依据完成、未通过和真实失败，候选/取消不当完成，更新同步导航与标题',t=>{
  const {root}=fixture(t),p=createProjectDocument({id:'p_flow',name:'流程状态'});projectNodeStates(p).project.status='confirmed';projectNodeStates(p).clip_arrangement.status='rejected';projectNodeStates(p).script_adaptation.status='draft';projectNodeStates(p).script_adaptation.status='confirmed';const executionStates={script_adaptation:{task_id:'failed',status:'failed',reason:'模型连接失败'},shot_design:{task_id:'cancelled',status:'cancelled',reason:'用户停止'}}
  const state={documentStage:'script_adaptation'},view=createProjectDocumentView(root,{project:p,state,executionStates});t.after(()=>view.dispose());const tab=id=>root.querySelector(`[data-stage=${id}]`)
- assert.equal(tab('project').dataset.tone,'complete');assert.equal(tab('clip_arrangement').dataset.tone,'error');assert.equal(tab('script_adaptation').dataset.tone,'error');assert.match(tab('shot_design').textContent,/已停止/);assert.match(root.querySelector('.production-progress').textContent,/0 \/ 9/);assert.equal(root.querySelector('.production-section').dataset.tone,'error');assert.match(root.querySelector('[role=status]').textContent,/模型连接失败/)
+ assert.equal(tab('project').dataset.tone,'complete');assert.equal(tab('script_adaptation').dataset.tone,'error');assert.equal(root.querySelector('[data-group=episodes]').dataset.tone,'error');openStep(root,'clip_arrangement');assert.equal(tab('clip_arrangement').dataset.tone,'error');assert.match(tab('shot_design').getAttribute('aria-label'),/已停止/);tab('script_adaptation').click();assert.match(root.querySelector('.production-progress').textContent,/0 \/ 9/);assert.equal(root.querySelector('.production-section').dataset.tone,'error');assert.match(root.querySelector('[role=status]').textContent,/模型连接失败/)
  const next=structuredClone(p);projectNodeStates(next).script_adaptation.status='confirmed';executionStates.script_adaptation.status='completed';view.update(next,{executionStates});assert.equal(tab('script_adaptation').dataset.tone,'complete');assert.match(root.querySelector('.production-section .node-data-tag').textContent,/已完成/);assert.match(root.querySelector('.production-progress').textContent,/1 \/ 9/)
 })
 
@@ -185,13 +194,13 @@ test('续接按钮直接使用独立任务状态的group，不再查询历史或
 
 test('活动执行优先于旧失败，不把执行中染为完成或错误',async t=>{
  const {root}=fixture(t),p=createProjectDocument({id:'p_active',name:'运行状态'});projectNodeStates(p).clip_arrangement.status='partial';const execution_states={clip_arrangement:{task_id:'old',status:'failed',reason:'上次失败'}}
- const view=createProjectDocumentView(root,{project:p,state:{documentStage:'clip_arrangement'},sessionId:'session',request:async()=>({project:p,execution_states,active_execution:{group:{id:'active'},task:{node_type:'clip_arrangement',metadata:{production:true}}}})});t.after(()=>view.dispose());await tick();const tab=root.querySelector('[data-stage=clip_arrangement]');assert.equal(tab.dataset.running,'true');assert.equal(tab.dataset.tone,'pending');assert.match(tab.textContent,/执行中/);assert.match(root.querySelector('.production-section .node-data-tag').textContent,/执行中/)
+ const view=createProjectDocumentView(root,{project:p,state:{documentStage:'clip_arrangement'},sessionId:'session',request:async()=>({project:p,execution_states,active_execution:{group:{id:'active'},task:{node_type:'clip_arrangement',metadata:{production:true}}}})});t.after(()=>view.dispose());await tick();const tab=root.querySelector('[data-stage=clip_arrangement]');assert.equal(tab.dataset.running,'true');assert.equal(tab.dataset.tone,'pending');assert.match(tab.getAttribute('aria-label'),/执行中/);assert.equal(root.querySelector('[data-group=episodes]').dataset.running,'true');assert.match(root.querySelector('.production-section .node-data-tag').textContent,/执行中/)
 })
 
 test('短剧信息在短剧与原稿编辑，删除在顶部工具末尾，版本和意见保留',async t=>{
  const {dom,root}=fixture(t);let p=createProjectDocument({id:'p_layout',name:'入口调整'}),saved,removed=0;const state={documentStage:'delivery'},view=createProjectDocumentView(root,{project:p,state,remove:()=>removed++,request:async()=>({}),save:async c=>{saved=c;p={...p,basic_info:{...p.basic_info,...c.value}};return p}});t.after(()=>view.dispose());const buttons=label=>[...root.querySelectorAll('button')].filter(b=>b.textContent===label),click=label=>buttons(label)[0].click()
  assert.equal(buttons('编辑短剧信息').length,0);assert.equal(buttons('删除短剧').length,1);assert.equal(root.querySelectorAll('.production-project-tools button').length,3);assert.equal(root.querySelector('.production-project-tools').lastElementChild.textContent,'删除短剧');assert.equal(buttons('执行本步骤').length,0);assert.equal(buttons('按设置分集并导出').length,1)
- root.querySelector('[data-stage=clip_arrangement]').click();assert.equal(root.querySelector('.node-ui-execution button').textContent,'执行本步骤');const opinion=root.querySelector('.node-ui-opinion');opinion.value='尊重原著，保留对白';opinion.dispatchEvent(new dom.window.Event('input'));root.querySelector('[data-stage=project]').click();assert.equal(buttons('编辑短剧信息').length,1);assert.equal(root.querySelector('.production-project-header').textContent.includes('编辑短剧信息'),false);click('编辑短剧信息');assert.equal(root.querySelector('dialog textarea'),null);const input=root.querySelector('dialog [name=title]');input.value='新标题';await root.querySelector('dialog form').onsubmit({preventDefault(){}});await tick();assert.equal(saved.kind,'basic_info');assert.equal(saved.expected_revision,0);assert.match(root.querySelector('.production-project-header h2').textContent,/新标题/);assert.equal(removed,0);click('删除短剧');assert.equal(removed,1);root.querySelector('[data-stage=clip_arrangement]').click();assert.equal(root.querySelector('.node-ui-opinion').value,'尊重原著，保留对白')
+ openStep(root,'clip_arrangement');assert.equal(root.querySelector('.node-ui-execution button').textContent,'执行本步骤');const opinion=root.querySelector('.node-ui-opinion');opinion.value='尊重原著，保留对白';opinion.dispatchEvent(new dom.window.Event('input'));root.querySelector('[data-stage=project]').click();assert.equal(buttons('编辑短剧信息').length,1);assert.equal(root.querySelector('.production-project-header').textContent.includes('编辑短剧信息'),false);click('编辑短剧信息');assert.equal(root.querySelector('dialog textarea'),null);const input=root.querySelector('dialog [name=title]');input.value='新标题';await root.querySelector('dialog form').onsubmit({preventDefault(){}});await tick();assert.equal(saved.kind,'basic_info');assert.equal(saved.expected_revision,0);assert.match(root.querySelector('.production-project-header h2').textContent,/新标题/);assert.equal(removed,0);click('删除短剧');assert.equal(removed,1);openStep(root,'clip_arrangement');assert.equal(root.querySelector('.node-ui-opinion').value,'尊重原著，保留对白')
 })
 
 
@@ -205,7 +214,7 @@ test('短剧编辑复用旧字段弹框，失败保留输入/自定义语言，�
 
 test('添加短剧保持原创建弹框与导入字段，不要求填写JSON',async t=>{
  const {root}=fixture(t);let submitted;const dialog=projectDialog(root,async fields=>{submitted=fields},{maxScriptBytes:24*1024*1024});assert.ok(dialog.querySelector('form.create'));assert.equal(dialog.querySelector('textarea'),null);assert.equal(dialog.querySelector('#project-mode').value,'script');dialog.querySelector('#title').value='新增短剧';await dialog.querySelector('form').onsubmit({preventDefault(){}});assert.match(dialog.querySelector('[role=alert]').textContent,/导入或选择剧本/);assert.equal(submitted,undefined)
- const file=dialog.querySelector('input[type=file]');Object.defineProperty(file,'files',{value:[{name:'原稿.txt',size:12,text:async()=> '第一章：张飞进入营帐。'}],configurable:true});await file.onchange();dialog.querySelector('#aspect').value='16:9';await dialog.querySelector('form').onsubmit({preventDefault(){}});assert.equal(submitted.basic_info.name,'新增短剧');assert.equal(submitted.basic_info.aspect_ratio,'16:9');assert.equal(submitted.basic_info.original_script_filename,'原稿.txt');assert.equal(submitted.basic_info.original_script,'第一章：张飞进入营帐。');assert.equal(root.querySelectorAll('dialog,.panel-dialog-overlay').length,0)
+ const file=dialog.querySelector('input[type=file]');Object.defineProperty(file,'files',{value:[{name:'原稿.txt',size:12,text:async()=> '第一集：张飞进入营帐。'}],configurable:true});await file.onchange();dialog.querySelector('#aspect').value='16:9';await dialog.querySelector('form').onsubmit({preventDefault(){}});assert.equal(submitted.basic_info.name,'新增短剧');assert.equal(submitted.basic_info.aspect_ratio,'16:9');assert.equal(submitted.basic_info.original_script_filename,'原稿.txt');assert.equal(submitted.basic_info.original_script,'第一集：张飞进入营帐。');assert.equal(root.querySelectorAll('dialog,.panel-dialog-overlay').length,0)
 })
 
 test('编辑与添加共用创建表单，回填当前原稿且不读正文，换稿随资料一次提交',async t=>{
@@ -217,7 +226,7 @@ test('编辑与添加共用创建表单，回填当前原稿且不读正文，�
 test('原稿页仅本地与素材库导入，库导入带版本；切换后迟到读取不提交',async t=>{
  const {root}=fixture(t),p=createProjectDocument({id:'p_imports',name:'双入口'});let command,release,held=false;const state={documentStage:'project'};const view=createProjectDocumentView(root,{project:p,state,request:async path=>path==='library'?{assets:[{id:'script',category:'scripts',originalName:'素材.txt'}]}:held?new Promise(resolve=>{release=()=>resolve({body:'迟到原稿'})}):{body:'库原稿'},save:async value=>{command=value;return p}});t.after(()=>view.dispose());assert.equal([...root.querySelectorAll('button')].some(b=>b.textContent==='导入/修改原稿'),false);assert.equal(root.querySelector('textarea'),null)
  let choose=root.querySelector('.project-script-import .script-choose');assert.equal(choose.textContent,'素材库导入');assert.equal(root.querySelector('.project-script-import .script-import').textContent,'本地导入');await choose.onclick();let picker=root.querySelector('.script-picker');picker.value='script';await picker.onchange();assert.equal(command.kind,'import_script');assert.equal(command.originalName,'素材.txt');assert.equal(command.value,'库原稿');assert.equal(command.expected_revision,0)
- command=null;held=true;await root.querySelector('.script-choose').onclick();picker=root.querySelector('.script-picker');picker.value='script';const reading=picker.onchange();root.querySelector('[data-stage=clip_arrangement]').click();release();await reading;assert.equal(command,null)
+ command=null;held=true;await root.querySelector('.script-choose').onclick();picker=root.querySelector('.script-picker');picker.value='script';const reading=picker.onchange();openStep(root,'clip_arrangement');release();await reading;assert.equal(command,null)
 })
 
 test('活动任务冲突只属于触发节点，任务结束后轮询清理且未开始节点不受影响',async t=>{
@@ -226,7 +235,7 @@ test('活动任务冲突只属于触发节点，任务结束后轮询清理且�
  const view=createProjectDocumentView(root,{project:p,state:{documentStage:'clip_arrangement'},request:async path=>{if(path==='project')return {project:p,active_execution:active};throw new Error('短剧已有执行任务')}});t.after(()=>view.dispose())
  const notice=()=>root.querySelector('.node-ui-failure'),generate=()=>[...root.querySelectorAll('button')].find(b=>/^(生成\/重新生成|执行本步骤)$/.test(b.textContent)).onclick()
  await generate();assert.equal(notice().textContent,'短剧已有执行任务');assert.match(root.querySelector('.node-data-tag').textContent,/已完成/)
- root.querySelector('[data-stage=script_adaptation]').click();assert.equal(notice().hidden,true);root.querySelector('[data-stage=clip_arrangement]').click();assert.equal(notice().textContent,'短剧已有执行任务')
+ root.querySelector('[data-stage=script_adaptation]').click();assert.equal(notice().hidden,true);openStep(root,'clip_arrangement');assert.equal(notice().textContent,'短剧已有执行任务')
  active=null;poll();await tick();assert.equal(notice().hidden,true);assert.match(root.querySelector('.node-data-tag').textContent,/已完成/);root.querySelector('[data-stage=script_adaptation]').click();assert.equal(notice().hidden,true)
 })
 
@@ -240,7 +249,7 @@ test('迟到执行错误归原节点，普通错误刷新不丢，重试成功�
  const {root}=fixture(t),p=createProjectDocument({id:'p_late',name:'迟到错误'});let reject,fail=true
  const view=createProjectDocumentView(root,{project:p,state:{documentStage:'clip_arrangement'},request:async path=>path==='project'?{project:p,active_execution:null}:fail?new Promise((_,no)=>{reject=no}):{group_id:'success'}});t.after(()=>view.dispose())
  const generate=()=>[...root.querySelectorAll('button')].find(b=>/^(生成\/重新生成|执行本步骤)$/.test(b.textContent)).onclick(),pending=generate();await tick();root.querySelector('[data-stage=script_adaptation]').click();reject(new Error('模型连接失败'));await pending;assert.equal(root.querySelector('.node-ui-failure').hidden,true)
- root.querySelector('[data-stage=clip_arrangement]').click();assert.equal(root.querySelector('.node-ui-failure').textContent,'模型连接失败');view.update(structuredClone(p));assert.equal(root.querySelector('.node-ui-failure').textContent,'模型连接失败')
+ openStep(root,'clip_arrangement');assert.equal(root.querySelector('.node-ui-failure').textContent,'模型连接失败');view.update(structuredClone(p));assert.equal(root.querySelector('.node-ui-failure').textContent,'模型连接失败')
  fail=false;await generate();assert.equal(root.querySelector('.node-ui-failure').hidden,true)
  const failed=structuredClone(p);view.update(failed,{executionStates:{clip_arrangement:{task_id:'failed',status:'failed',reason:'供应商返回真实失败'}}});assert.equal(root.querySelector('.node-ui-failure').textContent,'供应商返回真实失败')
 })
@@ -250,14 +259,14 @@ test('仅真实执行中的当前节点显示加载圆环，结束隐藏受理�
  t.mock.method(globalThis,'setInterval',callback=>{poll=callback;return {}});t.mock.method(globalThis,'clearInterval',()=>{})
  const view=createProjectDocumentView(root,{project:p,state:{documentStage:'clip_arrangement'},sessionId:'session',request:async()=>({project:p,active_execution:active})});t.after(()=>view.dispose());await tick()
  const notice=()=>root.querySelector('.node-ui-failure');assert.equal(notice().getAttribute('aria-label'),'执行中');assert.equal(notice().getAttribute('aria-busy'),'true');assert.ok(notice().querySelector('.original-summary-loading'));assert.equal(notice().textContent,'');assert.equal(notice().hidden,false)
- root.querySelector('[data-stage=script_adaptation]').click();assert.equal(root.querySelector('.original-summary-loading'),null);assert.equal(notice().hidden,true);root.querySelector('[data-stage=clip_arrangement]').click();assert.ok(notice().querySelector('.original-summary-loading'))
+ root.querySelector('[data-stage=script_adaptation]').click();assert.equal(root.querySelector('.original-summary-loading'),null);assert.equal(notice().hidden,true);openStep(root,'clip_arrangement');assert.ok(notice().querySelector('.original-summary-loading'))
  active=null;projectNodeStates(p).clip_arrangement.status='confirmed';poll();await tick();assert.equal(root.querySelector('.original-summary-loading'),null);assert.equal(notice().hidden,true);assert.equal(notice().hasAttribute('aria-busy'),false)
  view.update(p,{executionStates:{clip_arrangement:{task_id:'failed',status:'failed',reason:'审核未通过'}}});assert.equal(notice().textContent,'审核未通过');assert.equal(notice().hidden,false)
 })
 
 test('旧原著解析选择回到改编规划，移除入口且保留后台解析产物',t=>{
  const {root}=fixture(t),p=createProjectDocument({id:'p_legacy_stage',name:'旧选择'}),state={documentStage:'source_analysis'}
- p.source_analysis.chapters=[{id:'chapter',sequence:1,title:'原稿',body:'完整正文',summary:''}]
+ p.source_analysis.chapters=[{id:'episode',sequence:1,title:'原稿',body:'完整正文',summary:''}]
  const before=JSON.stringify(p),view=createProjectDocumentView(root,{project:p,state});t.after(()=>view.dispose())
  assert.equal(state.documentStage,'script_adaptation')
  assert.equal(root.querySelector('[aria-selected=true]').dataset.stage,'script_adaptation')
@@ -283,36 +292,36 @@ test('分片编排展示程序执行按钮，隐藏AI规则和修订，保留人
 
 test('故事定稿卡直接展示分页后的完整正文与换行，隐藏路径并可编辑保存',async t=>{
  const {root}=fixture(t),p=createProjectDocument({id:'p_story',name:'正文展示'}),text='甲：出发。\n'+ '完整剧情。'.repeat(4000)+'\n<script>仅作为剧本文字</script>\n故事结束。',requests=[]
- p.script_adaptation.data={title:'完整剧本',chapters:[{id:'chapter_one',title:'开场',scenes:[{scene_number:1,location:'营帐',time:'日',interior_exterior:'内景',body:'artifacts/story.txt'}]}]}
+ p.script_adaptation.data={title:'完整剧本',episodes:[{id:'episode_one',title:'开场',scenes:[{scene_number:1,location:'营帐',time:'日',interior_exterior:'内景',estimated_seconds:60,body:'artifacts/story.txt'}]}]}
  let command
  const request=async path=>{const url=new URL(path,'http://test/');requests.push(url);const start=Number(url.searchParams.get('start')),end=Number(url.searchParams.get('end'));return {body:text.slice(start,end),characters:text.length,end:Math.min(end,text.length)}}
  const view=createProjectDocumentView(root,{project:p,state:{documentStage:'script_adaptation'},request,save:async value=>{command=value;return p}});t.after(()=>view.dispose())
  await tick();assert.equal(root.querySelector('.production-section .production-text').textContent,text);assert.equal(requests.length,2)
  assert.doesNotMatch(root.textContent,/artifacts\/|body|continuity_ref/);assert.equal(root.querySelector('.production-section script'),null)
  const before=requests.length;view.update(p);await tick();assert.equal(requests.length,before,'相同不可变正文不重复请求')
- assert.equal(root.querySelector('.production-scene-title').textContent,'第1场');assert.equal(root.querySelector('.production-scene-fields').textContent,'地点：营帐　时间：日　内外景：内景');assert.doesNotMatch(root.textContent,/第几场/)
+ assert.equal(root.querySelector('.production-scene-title').textContent,'第1场');assert.equal(root.querySelector('.production-scene-fields').textContent,'地点：营帐　时间：日　内外景：内景　估算时长：60 秒');assert.doesNotMatch(root.textContent,/第几场/)
  const edit=[...root.querySelectorAll('button')].find(b=>b.textContent==='编辑本场正文');edit.click();await tick();assert.equal(root.querySelector('dialog textarea').value,text)
  root.querySelector('dialog textarea').value='修改后的完整正文';await [...root.querySelectorAll('dialog button')].find(b=>b.textContent==='保存').onclick()
  assert.equal(command.kind,'artifact_text');assert.equal(command.ref,'artifacts/story.txt');assert.equal(command.value,'修改后的完整正文')
  await tick();[...root.querySelectorAll('button')].find(b=>b.textContent==='修改场景信息').click();await tick()
  const select=root.querySelector('dialog select');assert.deepEqual([...select.options].map(o=>o.value),['内景','外景']);select.value='外景'
  await [...root.querySelectorAll('dialog button')].find(b=>b.textContent==='保存').onclick()
- assert.equal(command.kind,'product');assert.deepEqual(command.value.chapters[0].scenes[0],{scene_number:1,location:'营帐',time:'日',interior_exterior:'外景',body:'artifacts/story.txt'})
+ assert.equal(command.kind,'product');assert.deepEqual(command.value.episodes[0].scenes[0],{scene_number:1,location:'营帐',time:'日',interior_exterior:'外景',estimated_seconds:60,body:'artifacts/story.txt'})
 })
 
 test('故事正文更新引用后显示新文字，迟到的旧请求不覆盖当前卡片',async t=>{
  const {root}=fixture(t),p=createProjectDocument({id:'p_story',name:'实时更新'})
- p.script_adaptation.data={title:'完整剧本',chapters:[{id:'chapter_one',title:'开场',scenes:[{scene_number:1,location:'营帐',time:'日',interior_exterior:'内景',body:'artifacts/old.txt'}]}]}
+ p.script_adaptation.data={title:'完整剧本',episodes:[{id:'episode_one',title:'开场',scenes:[{scene_number:1,location:'营帐',time:'日',interior_exterior:'内景',estimated_seconds:60,body:'artifacts/old.txt'}]}]}
  let oldResponse
  const request=async path=>new URL(path,'http://test/').searchParams.get('ref')==='artifacts/old.txt'?await new Promise(resolve=>{oldResponse=resolve}):{body:'新改编正文\n新结局',characters:10}
  const view=createProjectDocumentView(root,{project:p,state:{documentStage:'script_adaptation'},request});t.after(()=>view.dispose())
- const next=structuredClone(p);next.script_adaptation.data.chapters[0].scenes[0].body='artifacts/new.txt';view.update(next);await tick();assert.match(root.textContent,/新改编正文\n新结局/)
+ const next=structuredClone(p);next.script_adaptation.data.episodes[0].scenes[0].body='artifacts/new.txt';view.update(next);await tick();assert.match(root.textContent,/新改编正文\n新结局/)
  oldResponse({body:'旧正文',characters:3});await tick();assert.doesNotMatch(root.textContent,/旧正文/);assert.match(root.textContent,/新结局/)
 })
 
 test('故事正文读取失败可直接重试，不暴露底层路径',async t=>{
  const {root}=fixture(t),p=createProjectDocument({id:'p_story',name:'失败重试'});let attempts=0
- p.script_adaptation.data={title:'完整剧本',chapters:[{id:'chapter_one',title:'开场',scenes:[{scene_number:1,location:'营帐',time:'日',interior_exterior:'内景',body:'artifacts/story.txt'}]}]}
+ p.script_adaptation.data={title:'完整剧本',episodes:[{id:'episode_one',title:'开场',scenes:[{scene_number:1,location:'营帐',time:'日',interior_exterior:'内景',estimated_seconds:60,body:'artifacts/story.txt'}]}]}
  const view=createProjectDocumentView(root,{project:p,state:{documentStage:'script_adaptation'},request:async()=>{if(!attempts++)throw new Error('ENOENT /private/storage/artifacts/story.txt');return {body:'重试取得的完整正文',characters:10}}});t.after(()=>view.dispose())
  await tick();assert.match(root.textContent,/正文加载失败/);assert.doesNotMatch(root.textContent,/private\/|artifacts\//)
  const retry=[...root.querySelectorAll('button')].find(b=>b.textContent==='重试加载正文');await retry.onclick();assert.match(root.textContent,/重试取得的完整正文/);assert.doesNotMatch(root.textContent,/正文加载失败/)
@@ -320,20 +329,30 @@ test('故事正文读取失败可直接重试，不暴露底层路径',async t=>
 
 function shotListProject(){
  const p=createProjectDocument({id:'p_shot_list',name:'分镜列表'})
- p.script_adaptation.data={title:'准备出发与平原集结',chapters:[{id:'chapter_one',title:'开场',scenes:[{scene_number:1,location:'营帐',time:'日',interior_exterior:'内景',body:'artifacts/script.txt'}]}]}
+ p.script_adaptation.data={title:'准备出发与平原集结',episodes:[{id:'episode_one',title:'开场',scenes:[{scene_number:1,location:'营帐',time:'日',interior_exterior:'内景',estimated_seconds:60,body:'artifacts/script.txt'}]}]}
  const asset=(id,name)=>({id,name,description:'用于故事的稳定定义',image_ids:[],selected_image_id:null})
  p.asset_library.characters=[{...asset('character_private','巴比堪'),voice_profile:{description:'低沉',reference_audio_ref:null,revision:0}}]
  p.asset_library.scenes=[{...asset('scene_private_one','炮旁准备区'),layout:'开阔',entrances:'栅门',landmarks:'炮口'},{...asset('scene_private_two','发射地平原与临时观礼城'),layout:'平原',entrances:'道路',landmarks:'观礼台'}]
- const shot=(sequence,segment,scene)=>({id:'shot_private_'+sequence,sequence,revision:1,script_revision:1,scene_id:scene,characters:[{character_id:'character_private',look_id:null,opening_state:'站在场中'}],props:[],reference_images:[],beats:[{id:'beat_private_'+sequence,duration_seconds:6,action:'巴比堪走向炮口。',camera:'缓慢推进的近景',scene_changes:'人群退开',effects:'扬尘',dialogues:[{id:'line_private_'+sequence,speaker_id:'character_private',text:'准备出发！',delivery:{emotion:'坚定',volume:'低',pace:'平稳',breath:'均匀'}}],soundscape:'风声',music:'低弦乐'}]})
+ const shot=(sequence,segment,scene)=>({id:'shot_private_'+sequence,episode_id:'episode_one',sequence,revision:1,script_revision:1,scene_id:scene,area:'',background:'',lighting:'',camera_side:'',extras:'',characters:[{character_id:'character_private',look_id:null,presence:'on_screen',position:'',facing:'',opening_state:'站在场中',ending_state:''}],props:[],reference_images:[],beats:[{id:'beat_private_'+sequence,duration_seconds:6,action:'巴比堪走向炮口。',shot_size:'',camera:'缓慢推进的近景',camera_movement:'',composition:'',scene_changes:'人群退开',effects:'扬尘',dialogues:[{id:'line_private_'+sequence,speaker_id:'character_private',text:'准备出发！',delivery:{emotion:'坚定',volume:'低',pace:'平稳',breath:'均匀'}}],soundscape:'风声',music:'低弦乐'}]})
  p.shot_design.shots=[shot(2,'seg_private_two','scene_private_two'),shot(1,'seg_private_one','scene_private_one')]
  return p
 }
+
+test('分片编排面板显示总数与总时长，每张卡片写明时长、场景、镜头、人物、动作和模式原因',t=>{
+ const {root}=fixture(t),p=shotListProject()
+ p.clip_arrangement.clips=[{id:'clip_a',sequence:1,duration_seconds:6,sources:[{shot_id:'shot_private_1',beat_ids:['beat_private_1']}],mode:'text',first_image_id:null,last_image_id:null},{id:'clip_b',sequence:2,duration_seconds:6,sources:[{shot_id:'shot_private_2',beat_ids:['beat_private_2']}],mode:'text',first_image_id:null,last_image_id:null}]
+ const view=createProjectDocumentView(root,{project:p,state:{documentStage:'clip_arrangement'}});t.after(()=>view.dispose())
+ assert.equal(root.querySelector('.production-clip-summary').textContent,'共 2 个分片，总时长 12 秒，平均每段 6.0 秒；每段最长 15 秒。')
+ const card=root.querySelector('[data-clip-id=clip_a]');assert.equal(card.querySelector('h4').textContent,'分片 1 · 6秒')
+ assert.equal(card.querySelector('.production-clip-source').textContent,'场景：炮旁准备区；镜头 1；1 个节拍；人物：巴比堪');assert.equal(card.querySelector('.production-clip-actions').textContent,'巴比堪走向炮口。')
+ assert.equal(card.querySelector('.production-clip-mode').textContent,'模式：文生视频（所含镜头没有素材图）')
+})
 
 test('文字分镜按故事段及镜头排序，直接展示声画和人物名称且不混入素材需求',t=>{
  const {root}=fixture(t),p=shotListProject(),before=JSON.stringify(p),view=createProjectDocumentView(root,{project:p,state:{documentStage:'shot_design'}});t.after(()=>view.dispose())
  const groups=[...root.querySelectorAll('.production-shot-group')]
  assert.equal(groups.length,1)
- assert.match(root.querySelector('.production-shot-summary').textContent,/完整剧本 · 2 个镜头 · 预计 12 秒/)
+ assert.match(root.querySelector('.production-shot-summary').textContent,/第1集 · 2 个镜头 · 预计 12 秒/)
  const cards=[...groups[0].querySelectorAll('.production-shot-card')];assert.match(cards[0].textContent,/镜头 01 · 炮旁准备区/);assert.match(cards[1].textContent,/镜头 02 · 发射地平原与临时观礼城/)
  for(const text of ['巴比堪','准备出发！','缓慢推进的近景','风声','低弦乐','情绪：坚定'])assert.ok(root.textContent.includes(text))
  assert.doesNotMatch(root.textContent,/req_private|scene_private|shot_private|character_private|beat_private|line_private|revision|target_id|pending|artifacts\//)
@@ -358,11 +377,12 @@ test('素材准备按类型展示用途和中文状态，图片占位与生成�
  const view=createProjectDocumentView(root,{project:p,state:{documentStage:'asset_preparation'},request:async(path,options)=>{if(path.startsWith('production/')){submitted=JSON.parse(options.body);return {group_id:'group_test'}}return {project:p}}});t.after(()=>view.dispose())
  assert.deepEqual([...root.querySelectorAll('.production-asset-group')].map(g=>g.dataset.assetKind),['characters','scenes','clothing','props'])
  const scenes=[...root.querySelectorAll('[data-asset-kind=scenes] .asset-work-card')]
- assert.match(scenes[0].textContent,/场景图 · 待生成/);assert.match(scenes[0].textContent,/用于：镜头 01/);assert.match(scenes[1].textContent,/场景图 · 待生成/);assert.match(scenes[1].textContent,/用于：镜头 02/);assert.match(scenes[1].textContent,/暂无图片/)
+ assert.match(scenes[0].textContent,/场景图 · 待生成/);assert.match(scenes[0].textContent,/用于：镜头 01/);assert.match(scenes[1].textContent,/场景图 · 待生成/);assert.match(scenes[1].textContent,/用于：镜头 02/);assert.match(scenes[1].querySelector('[data-slot=actual] .production-image-empty').textContent,/实际图\s*点击导入/)
  assert.doesNotMatch(root.textContent,/req_private|target_id|shot_private|pending|strategy/)
- assert.ok([...scenes[1].querySelectorAll('button')].some(b=>b.textContent==='导入并选用图片'));[...scenes[1].querySelectorAll('button')].find(b=>b.textContent==='AI生成此素材').click();await tick();assert.equal(submitted.target_id,'scene_private_two')
+ assert.deepEqual([...scenes[1].querySelectorAll('.production-image-slot')].map(slot=>slot.dataset.slot),['reference','actual'],'场景是参考图和实际图两个卡位');scenes[1].querySelector('[aria-label=AI生成实际图]').click();await tick();assert.equal(submitted.target_id,'scene_private_two');assert.equal(submitted.regenerate,true)
+ assert.deepEqual([...scenes[1].querySelectorAll('.node-ui-buttons > button')].map(b=>b.textContent),['编辑定义'],'卡片按钮只保留编辑定义')
  const next=structuredClone(p);next.asset_library.scenes[1].image_ids=['img_selected'];next.asset_library.scenes[1].selected_image_id='img_selected';view.update(next)
- const selected=root.querySelector('[data-asset-id=scene_private_two]');assert.match(selected.textContent,/场景图 · 已选用/);assert.equal(selected.querySelector('img').alt,'发射地平原与临时观礼城候选');assert.doesNotMatch(selected.textContent,/暂无图片/)
+ const selected=root.querySelector('[data-asset-id=scene_private_two]');assert.match(selected.textContent,/场景图 · 已选用/);assert.equal(selected.querySelector('[data-slot=actual] img').alt,'发射地平原与临时观礼城实际图');assert.equal(selected.querySelector('[data-slot=actual] .production-image-empty'),null)
 })
 
 test('素材卡片显示出图任务的真实状态：生成中、排队中、生成失败及原因',async t=>{
@@ -372,7 +392,7 @@ test('素材卡片显示出图任务的真实状态：生成中、排队中、�
  const card=id=>root.querySelector(`[data-asset-id=${id}]`)
  assert.match(card('scene_private_one').textContent,/场景图 · 生成中/);assert.equal(card('scene_private_one').querySelector('.production-asset-status').dataset.generation,'running')
  assert.match(card('scene_private_two').textContent,/场景图 · 排队中/)
- assert.match(card('character_private').textContent,/人物图 · 待选图 · 上次生成失败/);assert.match(card('character_private').querySelector('.production-asset-failure').textContent,/失败原因：图片服务超时/)
+ assert.match(card('character_private').textContent,/人物图 · 已有图片 · 上次生成失败/);assert.match(card('character_private').querySelector('.production-asset-failure').textContent,/失败原因：图片服务超时/)
 })
 
 test('素材面板说明本步骤可选；图片按旧描述生成时卡片提示可能需要重出',t=>{
@@ -384,42 +404,23 @@ test('素材面板说明本步骤可选；图片按旧描述生成时卡片提�
  assert.equal(root.querySelector('[data-asset-id=scene_private_two] .production-asset-outdated'),null)
 })
 
-test('人物造型紧跟所属人物展示并写明服装道具，人物卡片可一键生成基础图和全部造型',async t=>{
- const {root}=fixture(t),p=shotListProject();let submitted
- const asset=(id,name)=>({id,name,description:name,image_ids:[],selected_image_id:null})
- p.asset_library.clothing=[{...asset('cloth_a','官服'),group_key:''},{...asset('cloth_b','便服'),group_key:''}];p.asset_library.props=[asset('prop_a','手杖')]
- p.asset_library.character_looks=[{...asset('look_a','上朝'),character_id:'character_private',clothing_ids:['cloth_a'],prop_ids:['prop_a'],hair_and_makeup:''},{...asset('look_b','居家'),character_id:'character_private',clothing_ids:['cloth_b'],prop_ids:[],hair_and_makeup:''}]
- const view=createProjectDocumentView(root,{project:p,state:{documentStage:'asset_preparation'},request:async(path,options)=>{if(path.startsWith('production/')){submitted=JSON.parse(options.body);return {group_id:'group_test'}}return {project:p}}});t.after(()=>view.dispose())
- const cards=[...root.querySelectorAll('[data-asset-kind=characters] .asset-work-card')]
- assert.deepEqual(cards.map(card=>[card.dataset.assetKind,card.dataset.assetId]),[['characters','character_private'],['character_looks','look_a'],['character_looks','look_b']])
- assert.match(cards[1].textContent,/造型：上朝/);assert.match(cards[1].querySelector('.production-look-parts').textContent,/所属人物：巴比堪；服装：官服；道具：手杖/);assert.match(cards[2].querySelector('.production-look-parts').textContent,/服装：便服$/)
- const lines=[...cards[0].querySelectorAll('.production-character-look-line')];assert.deepEqual(lines.map(line=>line.textContent),['造型1：上朝，上朝；服装：官服（cloth_a）；道具：手杖（prop_a）','造型2：居家，居家；服装：便服（cloth_b）']);assert.deepEqual(lines.map(line=>line.dataset.lookId),['look_a','look_b'])
- assert.equal(cards[0].children[1].textContent,'用于故事的稳定定义');assert.equal(cards[0].children[2],lines[0],'造型行紧跟在人物描述下方');assert.doesNotMatch(cards[0].textContent,/共 2 套造型/);assert.equal(cards[1].querySelector('.production-character-look-line'),null)
-const gallery=cards[0].querySelector('.production-look-gallery');assert.equal(gallery.querySelector('h5').textContent,'巴比堪·造型图（2 套）')
- assert.deepEqual([...gallery.querySelectorAll('.production-look-row > figure')].map(f=>[f.dataset.lookId,f.querySelector('figcaption').textContent,!!f.querySelector('img')]),[['look_a','造型1：上朝',false],['look_b','造型2：居家',false]])
- assert.equal(cards[1].querySelector('.production-look-gallery'),null)
-assert.ok([...cards[0].querySelectorAll('button')].some(b=>b.textContent==='AI生成基础图'))
- ;[...cards[0].querySelectorAll('button')].find(b=>b.textContent==='AI生成基础图和全部造型（3 张）').click();await tick()
- assert.equal(submitted.character_id,'character_private');assert.equal(submitted.regenerate,false);assert.equal(submitted.target_id,undefined)
- const single=structuredClone(p);single.asset_library.character_looks.pop();view.update(single)
- const buttons=[...root.querySelectorAll('[data-asset-id=character_private] button')].map(b=>b.textContent);assert.ok(buttons.includes('AI生成造型图（1 张）'));assert.ok(!buttons.some(text=>/基础图和全部造型/.test(text)))
-})
 
 test('素材候选点击放大、Escape关闭且不选图，切换步骤清理预览遮罩',async t=>{
  const {dom,root}=fixture(t),p=shotListProject();let commands=0
  p.asset_library.scenes[0].image_ids=['img_big']
  const view=createProjectDocumentView(root,{project:p,state:{documentStage:'asset_preparation'},save:async()=>{commands++;return p}});t.after(()=>view.dispose())
  const preview=root.querySelector('[data-asset-id=scene_private_one] .production-image-thumbnail');assert.equal(preview.tagName,'BUTTON');assert.match(preview.getAttribute('aria-label'),/放大查看/);preview.click();await tick()
- const dialog=root.querySelector('.production-image-preview');assert.ok(dialog.open);assert.match(dialog.querySelector('img').src,/\/api\/drama\/images\/img_big$/);assert.equal(dialog.querySelector('img').alt,'炮旁准备区候选');assert.equal(dialog.querySelector('a').target,'_blank');assert.equal(commands,0)
+ const dialog=root.querySelector('.production-image-preview');assert.ok(dialog.open);assert.match(dialog.querySelector('img').src,/\/api\/drama\/images\/img_big$/);assert.equal(dialog.querySelector('img').alt,'炮旁准备区实际图');assert.equal(dialog.querySelector('a').target,'_blank');assert.equal(commands,0)
  dom.window.dispatchEvent(new dom.window.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));assert.equal(root.querySelector('.production-image-preview'),null);assert.equal(root.querySelector('.panel-dialog-overlay'),null)
  preview.click();await tick();[...root.querySelectorAll('.production-image-preview button')].find(b=>b.textContent==='关闭').click();assert.equal(root.querySelector('.production-image-preview'),null)
- preview.click();await tick();root.querySelector('[data-stage=shot_design]').click();assert.equal(root.querySelector('.production-image-preview'),null);assert.equal(root.querySelector('.panel-dialog-overlay'),null);assert.equal(commands,0)
+ preview.click();await tick();openStep(root,'shot_design');assert.equal(root.querySelector('.production-image-preview'),null);assert.equal(root.querySelector('.panel-dialog-overlay'),null);assert.equal(commands,0)
 })
 
 test('选图库支持嵌套大图预览，关闭预览保留图库，只有选用按钮修改素材',async t=>{
  const {dom,root}=fixture(t),p=shotListProject();let command
  const view=createProjectDocumentView(root,{project:p,state:{documentStage:'asset_preparation'},request:async()=>({total:1,items:[{id:'img_library',url:'/api/drama/images/img_library'}]}),save:async value=>{command=value;return p}});t.after(()=>view.dispose())
- const card=root.querySelector('[data-asset-id=scene_private_one]');[...card.querySelectorAll('button')].find(b=>b.textContent==='从图片库选用').click();await tick()
+ const card=root.querySelector('[data-asset-id=scene_private_one]');card.querySelector('[data-slot=actual] .production-image-empty').click();await tick()
+ const source=root.querySelector('.production-import-source');assert.deepEqual([...source.querySelectorAll('button')].map(b=>b.textContent),['从本地导入','从素材库导入','取消'],'导入先选来源');[...source.querySelectorAll('button')].find(b=>b.textContent==='从素材库导入').click();await tick();assert.equal(root.querySelector('.production-import-source'),null)
  const gallery=root.querySelector('.production-gallery');gallery.querySelector('.production-image-thumbnail').click();await tick();assert.equal(root.querySelectorAll('.panel-dialog-overlay').length,2);assert.equal(command,undefined)
  dom.window.dispatchEvent(new dom.window.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));assert.equal(root.querySelector('.production-image-preview'),null);assert.ok(gallery.open);assert.equal(root.querySelectorAll('.panel-dialog-overlay').length,1)
  await [...gallery.querySelectorAll('button')].find(b=>b.textContent==='选用此图').onclick();assert.equal(command.kind,'image_select');assert.equal(command.target_id,'scene_private_one');assert.equal(command.image_id,'img_library');assert.equal(root.querySelector('.production-gallery'),null);assert.equal(root.querySelector('.panel-dialog-overlay'),null)
@@ -431,8 +432,9 @@ test('素材图片生成成功的阶段直接显示已通过，不再提供人�
  assert.equal(root.querySelector('.production-section .node-data-tag').textContent,'已通过');assert.equal(root.querySelector('[data-stage=asset_preparation]').dataset.tone,'complete')
  assert.equal([...root.querySelectorAll('button')].some(button=>button.textContent==='人工检查确认'),false)
  root.querySelector('[data-stage=script_adaptation]').click();assert.equal([...root.querySelectorAll('button')].some(button=>button.textContent==='人工检查确认'),false,'剧本改编只由审核确认')
- root.querySelector('[data-stage=shot_design]').click();assert.equal([...root.querySelectorAll('button')].some(button=>button.textContent==='人工检查确认'),false,'分镜只由审核确认');assert.ok([...root.querySelectorAll('button')].some(button=>button.textContent==='审核分镜'),'分镜提供独立审核入口')
- root.querySelector('[data-stage=clip_arrangement]').click();assert.ok([...root.querySelectorAll('button')].some(button=>button.textContent==='人工检查确认'),'其他阶段确认入口保持原样')
+ openStep(root,'shot_design');assert.equal([...root.querySelectorAll('button')].some(button=>button.textContent==='人工检查确认'),false,'分镜只由审核确认');assert.ok([...root.querySelectorAll('button')].some(button=>button.textContent==='审核分镜'),'分镜提供独立审核入口')
+ openStep(root,'clip_arrangement');assert.equal([...root.querySelectorAll('button')].some(button=>button.textContent==='人工检查确认'),false,'分片编排由程序完成')
+ openStep(root,'video_prompt');assert.ok([...root.querySelectorAll('button')].some(button=>button.textContent==='人工检查确认'),'其他阶段确认入口保持原样')
 })
 
 test('资产设定按人物/服装/道具/场景分tab展示，键盘切换且保留所选，不提供人工检查确认',t=>{
@@ -456,21 +458,99 @@ test('资产设定按人物/服装/道具/场景分tab展示，键盘切换且�
  assert.equal([...root.querySelectorAll('button')].some(b=>b.textContent==='人工检查确认'),false)
 })
 
-test('人物造型图一排：选用图优先，否则取最新候选并标注张数',async t=>{
- const {root}=fixture(t),p=shotListProject()
- const asset=(id,name,image_ids=[],selected_image_id=null)=>({id,name,description:name,image_ids,selected_image_id,character_id:'character_private',clothing_ids:[],prop_ids:[],hair_and_makeup:''})
- p.asset_library.character_looks=[asset('look_a','上朝',['img_1','img_2']),asset('look_b','居家',['img_3','img_4'],'img_3')]
- const view=createProjectDocumentView(root,{project:p,state:{documentStage:'asset_preparation'}});t.after(()=>view.dispose())
- const figures=[...root.querySelectorAll('[data-asset-id=character_private] .production-look-figure')]
- assert.deepEqual(figures.map(f=>[f.querySelector('img').getAttribute('src').match(/img_\d/)[0],f.querySelector('figcaption').textContent]),[['img_2','造型1：上朝（2 张候选）'],['img_3','造型2：居家']])
+test('剧集制作按集展示和执行：切换分集tab只显示该集的镜头和资产，执行请求带该集ID；资产设定大分类显示全剧',async t=>{
+ const {root}=fixture(t),p=shotListProject(),requests=[],saved=[]
+ p.script_adaptation.data.episodes.push({id:'episode_two',title:'集结',scenes:[{scene_number:1,location:'平原',time:'日',interior_exterior:'外景',estimated_seconds:60,body:'artifacts/script2.txt'}]})
+ p.shot_design.shots.push({...structuredClone(p.shot_design.shots[0]),id:'shot_private_9',episode_id:'episode_two',sequence:p.shot_design.shots.length+1,beats:p.shot_design.shots[0].beats.map(beat=>({...beat,id:'beat_private_9',dialogues:[]}))})
+ p.episode_assets=[{episode_id:'episode_two',asset_ids:['scene_private_two']}]
+ p.stale_steps=[{episode_id:'episode_two',stage:'shot_design',reason:'资产设定已修改'}]
+ const view=createProjectDocumentView(root,{project:p,state:{documentStage:'shot_design'},sessionId:'session',save:async command=>{saved.push(command);return p},request:async(path,options)=>{requests.push({path,body:options?.body?JSON.parse(options.body):null});return path==='project'?{project:p,execution_states:{}}:{group_id:'g'}}});t.after(()=>view.dispose());await tick()
+ const episodes=()=>[...root.querySelectorAll('.production-episode-tabs [role=tab]')],cards=()=>root.querySelectorAll('.production-shot-card').length,click=label=>[...root.querySelectorAll('button')].find(b=>b.textContent===label).onclick()
+ assert.deepEqual(episodes().map(tab=>tab.textContent),['第1集','第2集']);assert.equal(episodes()[0].getAttribute('aria-selected'),'true')
+ assert.equal(root.querySelector('.production-section h3').textContent,'第1集 · 分镜');const first=cards();assert.equal(first,p.shot_design.shots.length-1)
+ episodes()[1].click();assert.equal(root.querySelector('.production-section h3').textContent,'第2集 · 分镜');assert.equal(cards(),1);
+ // 本集标题后显示剧本估时与分镜实际时长；分镜时长不在每集参考范围内时提示。
+ {const duration=root.querySelector('.production-episode-duration'),actual=p.shot_design.shots.at(-1).beats.reduce((sum,beat)=>sum+beat.duration_seconds,0);assert.match(duration.textContent,/剧本估时 1 分 00 秒，分镜时长 /);assert.equal(duration.dataset.tone,actual<240||actual>360?'warning':'ok');assert.match(duration.textContent,/低于每集 4～6 分钟的范围/)}
+assert.match(root.querySelector('.production-shot-summary').textContent,/第2集 · 1 个镜头/)
+ // 过期提示：第2集tab和分镜步骤带过期标记，内容区有提示，可人工确认内容仍然有效；第1集没有
+ assert.equal(episodes()[1].dataset.stale,'true');assert.equal(episodes()[0].dataset.stale,undefined);assert.equal(root.querySelector('.production-episode-steps [data-stage=shot_design]').dataset.stale,'true')
+ assert.match(root.querySelector('.production-stale p').textContent,/资产设定已修改，这一步的内容已过期/)
+ await click('内容仍然有效');await tick();assert.deepEqual(saved.at(-1),{kind:'clear_stale',stage:'shot_design',episode_id:'episode_two'})
+ await click('生成/重新生成');await tick();assert.equal(requests.find(row=>row.path==='production/shot_design').body.unit_id,'episode_two')
+ openStep(root,'asset_design');assert.equal(root.querySelector('.production-section h3').textContent,'第2集 · 资产提取')
+ const counts=()=>[...root.querySelectorAll('.production-asset-tabs [role=tab]')].map(tab=>tab.textContent)
+ assert.deepEqual(counts(),['人物（0）','服装 / 群像（0）','道具（0）','场景（1）'])
+ episodes()[0].click();assert.match(root.querySelector('.production-empty').textContent,/本集尚未提取资产/)
+ await click('生成/重新生成');await tick();assert.equal(requests.findLast(row=>row.path==='production/asset_design').body.unit_id,'episode_one')
+ // 左侧“资产设定”显示全剧资产，执行不带集ID
+ root.querySelector('[data-group=asset_design]').click();assert.equal(root.querySelector('.production-section h3').textContent,'资产设定');assert.deepEqual(counts(),['人物（1）','服装 / 群像（0）','道具（0）','场景（2）'])
+ await click('生成/重新生成');await tick();assert.equal(requests.findLast(row=>row.path==='production/asset_design').body.unit_id,undefined)
 })
 
-test('素材候选图与人物造型图一排的图片右上角有删除图标，发送 image_remove',async t=>{
- const {root}=fixture(t),p=shotListProject(),sent=[]
- p.asset_library.character_looks=[{id:'look_a',name:'上朝',description:'上朝',image_ids:['img_1','img_2'],selected_image_id:'img_1',character_id:'character_private',clothing_ids:[],prop_ids:[],hair_and_makeup:''}]
- const view=createProjectDocumentView(root,{project:p,state:{documentStage:'asset_preparation'},save:async value=>{sent.push(value);return p}});t.after(()=>view.dispose())
- const look=root.querySelector('[data-asset-id=look_a]'),removes=[...look.querySelectorAll('.production-image-strip .production-image-remove')]
- assert.deepEqual(removes.map(b=>[b.getAttribute('aria-label'),b.parentElement.className,!!b.querySelector('svg'),b.previousElementSibling.className]),[['删除图片','production-image-frame',true,'production-image-thumbnail'],['删除图片','production-image-frame',true,'production-image-thumbnail']])
- await removes[1].onclick();assert.deepEqual(sent.at(-1),{kind:'image_remove',stage:'asset_preparation',target_id:'look_a',image_id:'img_2'})
- await root.querySelector('[data-asset-id=character_private] .production-look-figure .production-image-remove').onclick();assert.deepEqual(sent.at(-1),{kind:'image_remove',stage:'asset_preparation',target_id:'look_a',image_id:'img_1'})
+test('视频提示词卡片直接显示正文：标题为分片序号、时长与模式，不列内部ID和文件路径',async t=>{
+ const {root}=fixture(t),p=shotListProject(),asked=[]
+ const shot=p.shot_design.shots[0]
+ p.clip_arrangement.clips=[{id:'clip_one',sequence:1,mode:'text',duration_seconds:8,first_image_id:null,last_image_id:null,sources:[{shot_id:shot.id,beat_ids:shot.beats.map(b=>b.id)}]}]
+ p.video_prompt.items=[{id:'prompt_one',clip_id:'clip_one',mode:'text',revision:1,prompt_ref:'artifacts/prompt_one.txt',reference_images:[],voice_references:[]}]
+ const view=createProjectDocumentView(root,{project:p,state:{documentStage:'video_prompt'},request:async path=>{asked.push(path);return {body:'[Shot 1] 营帐内烛光摇曳。',characters:17,end:17}}});t.after(()=>view.dispose())
+ await tick()
+ const card=root.querySelector('[data-prompt-id=prompt_one]');assert.ok(card,'提示词卡片存在')
+ assert.equal(card.querySelector('h4').textContent,'分片 1 · 8秒 · 文生视频');assert.equal(card.querySelector('.production-prompt-body').textContent,'[Shot 1] 营帐内烛光摇曳。')
+ assert.doesNotMatch(card.textContent,/prompt_one|clip_one|artifacts\/|revision/);assert.ok(asked.some(path=>path.includes('prompt_one.txt')))
+ assert.ok([...card.querySelectorAll('button')].some(b=>b.textContent==='编辑正文'))
+ // 重画不重复读取，正文立即显示；产物版本变化后才重新读取。
+ const reads=()=>asked.filter(path=>path.includes('prompt_one.txt')).length,before=reads()
+ view.update(structuredClone(p));assert.equal(root.querySelector('[data-prompt-id=prompt_one] .production-prompt-body').textContent,'[Shot 1] 营帐内烛光摇曳。');await tick();assert.equal(reads(),before)
+ const changed=structuredClone(p);changed.node_states.video_prompt.product_revision++;view.update(changed);await tick();assert.equal(reads(),before+1)
+})
+
+test('人物卡片卡位：参考图、基础图、每套造型一个实际图；卡位自带AI生成、导入和编辑，按钮精简且没有声音导入',async t=>{
+ const {root}=fixture(t),p=shotListProject(),sent=[];let submitted
+ const asset=(id,name)=>({id,name,description:name,image_ids:[],selected_image_id:null})
+ p.asset_library.clothing=[{...asset('cloth_a','官服'),group_key:''},{...asset('cloth_b','便服'),group_key:''}];p.asset_library.props=[asset('prop_a','手杖')]
+ p.asset_library.character_looks=[{...asset('look_a','上朝'),image_ids:['img_1','img_2'],selected_image_id:'img_1',character_id:'character_private',clothing_ids:['cloth_a'],prop_ids:['prop_a'],hair_and_makeup:''},{...asset('look_b','居家'),character_id:'character_private',clothing_ids:['cloth_b'],prop_ids:[],hair_and_makeup:''}]
+ const view=createProjectDocumentView(root,{project:p,state:{documentStage:'asset_preparation'},save:async value=>{sent.push(value);return p},request:async(path,options)=>{if(path.startsWith('production/')){submitted=JSON.parse(options.body);return {group_id:'group_test'}}return {project:p,total:1,items:[{id:'img_library',url:'/api/drama/images/img_library'}]}}});t.after(()=>view.dispose())
+ const cards=[...root.querySelectorAll('[data-asset-kind=characters] .asset-work-card')];assert.deepEqual(cards.map(card=>card.dataset.assetId),['character_private'],'造型不单开卡片')
+ const card=cards[0],slots=[...card.querySelectorAll('.production-image-strip > .production-image-slot')]
+ assert.deepEqual(slots.map(slot=>[slot.dataset.slot,slot.dataset.slotOwner,slot.querySelector('.production-image-caption').textContent]),[['reference','character_private','参考图'],['base','character_private','基础图 · 待生成'],['actual','look_a','造型1：上朝'],['actual','look_b','造型2：居家']])
+ assert.deepEqual(slots.map(slot=>[...slot.querySelectorAll('.production-slot-actions button')].map(b=>b.textContent)),[[],['AI生成'],['AI生成','导入','编辑'],['AI生成','编辑']])
+ assert.match(slots[2].querySelector('img').getAttribute('src'),/img_1$/,'卡位只显示当前使用的一张图');assert.equal(slots[2].querySelectorAll('img').length,1)
+ await slots[2].querySelector('.production-image-remove').onclick();assert.deepEqual(sent.at(-1),{kind:'image_remove',stage:'asset_preparation',target_id:'look_a',image_id:'img_1'})
+ const lines=[...card.querySelectorAll('.production-character-look-line')];assert.deepEqual(lines.map(line=>line.textContent),['造型1：上朝，上朝；服装：官服（cloth_a）；道具：手杖（prop_a）','造型2：居家，居家；服装：便服（cloth_b）'])
+ const texts=[...card.querySelectorAll('button')].map(b=>b.textContent);assert.deepEqual([...card.querySelectorAll('.node-ui-buttons > button')].map(b=>b.textContent),['编辑定义','AI生成全部（3 张）'])
+ assert.ok(!texts.some(text=>/声线|音色|选用此图|图片库/.test(text)));assert.equal(card.querySelector('input[type=checkbox]'),null);assert.equal(card.querySelector('audio'),null)
+ const input=card.querySelector('input.production-image-requirement');assert.equal(input.placeholder,'图片要求');assert.equal(input.previousElementSibling,card.querySelector('.production-image-strip'))
+ slots[1].querySelector('[aria-label=AI生成基础图]').click();await tick();assert.equal(submitted.target_id,'character_private');assert.equal(submitted.regenerate,true);assert.equal(Object.hasOwn(submitted,'image_requirement'),false,'未填写时不带图片要求')
+ input.value=' 换成侧身站立 ';input.oninput();view.update(structuredClone(p))
+ const again=root.querySelector('[data-asset-id=character_private]');assert.equal(again.querySelector('input.production-image-requirement').value,' 换成侧身站立 ','重画后已填内容仍在')
+ again.querySelector('[data-slot-owner=look_b] [aria-label=AI生成造型2]').click();await tick();assert.equal(submitted.target_id,'look_b');assert.equal(submitted.image_requirement,'换成侧身站立')
+ ;[...again.querySelectorAll('.node-ui-buttons > button')].find(b=>b.textContent==='AI生成全部（3 张）').click();await tick();assert.equal(submitted.character_id,'character_private');assert.equal(submitted.regenerate,false)
+ // 参考图：从素材库导入，以及已有参考图时移除。
+ again.querySelector('[data-slot=reference] .production-image-empty').click();await tick();[...root.querySelectorAll('.production-import-source button')].find(b=>b.textContent==='从素材库导入').click();await tick()
+ await [...root.querySelector('.production-gallery').querySelectorAll('button')].find(b=>b.textContent==='选用此图').onclick();assert.deepEqual(sent.at(-1),{kind:'reference_import',stage:'asset_preparation',target_id:'character_private',image_id:'img_library'})
+ const withReference=structuredClone(p);withReference.asset_references=[{asset_id:'character_private',image_id:'img_ref'}];view.update(withReference)
+ const reference=root.querySelector('[data-asset-id=character_private] [data-slot=reference]');assert.match(reference.querySelector('img').getAttribute('src'),/img_ref/)
+ await reference.querySelector('.production-image-remove').onclick();assert.deepEqual(sent.at(-1),{kind:'reference_remove',stage:'asset_preparation',target_id:'character_private'})
+ // 编辑定义含声音特点；改了声音描述才提升声线版本。
+ ;[...root.querySelectorAll('[data-asset-id=character_private] .node-ui-buttons > button')].find(b=>b.textContent==='编辑定义').click();await tick()
+ const dialog=root.querySelector('dialog');assert.match(dialog.textContent,/声音特点/)
+})
+
+test('分镜页显示并可编辑场面调度、出镜方式、位置朝向、结束状态和分开的机位字段；视觉基调可查看和修改',async t=>{
+ const {root}=fixture(t);let p=shotListProject(),command
+ const first=p.shot_design.shots.find(s=>s.sequence===1);Object.assign(first,{area:'炮口左侧空地',background:'画面后方是观礼台',lighting:'正午顶光',camera_side:'炮身东侧',extras:'十余名炮兵列队'})
+ first.characters[0]={...first.characters[0],position:'画左前景',facing:'面朝炮口',ending_state:'停在炮口前'}
+ first.characters.push({character_id:'character_private',look_id:null,presence:'voice_only',position:'',facing:'',opening_state:'',ending_state:''})
+ Object.assign(first.beats[0],{shot_size:'近景',camera_movement:'缓推',composition:'人物居中偏下'})
+ const view=createProjectDocumentView(root,{project:p,state:{documentStage:'shot_design'},save:async value=>{command=value;if(value.kind==='product')p=editProjectProduct(p,value.stage,value.value,{expectedRevision:value.expected_revision});return p}});t.after(()=>view.dispose())
+ const card=root.querySelector('.production-shot-card').textContent
+ for(const text of ['炮旁准备区 · 炮口左侧空地','背景：画面后方是观礼台','光线：正午顶光','机位侧：炮身东侧','群众与次要人物：十余名炮兵列队','位置：画左前景','朝向：面朝炮口','结束：停在炮口前','画外音：巴比堪；不出现在画面里','景别：近景','机位与角度：缓慢推进的近景','运动：缓推','构图：人物居中偏下'])assert.ok(card.includes(text),text)
+ const click=label=>[...root.querySelectorAll('button')].find(b=>b.textContent===label).click()
+ const save=async()=>[...root.querySelectorAll('dialog button')].find(b=>b.textContent==='保存').onclick()
+ click('编辑镜头');const presence=root.querySelector('dialog [aria-label="人物 2（巴比堪）出镜方式"]');assert.equal(presence.tagName,'SELECT');assert.equal(presence.value,'voice_only');presence.value='on_screen'
+ root.querySelector('dialog [aria-label="人物 1（巴比堪）位置"]').value='画右中景';root.querySelector('dialog [aria-label=所在区域]').value='炮口右侧';await save()
+ const saved=command.value.shots.find(s=>s.sequence===1);assert.equal(saved.area,'炮口右侧');assert.equal(saved.characters[0].position,'画右中景');assert.equal(saved.characters[0].ending_state,'停在炮口前');assert.equal(saved.characters[1].presence,'on_screen')
+ click('编辑动作与声画');root.querySelector('dialog [aria-label=景别]').value='特写';await save();assert.equal(command.value.shots.find(s=>s.sequence===1).beats[0].shot_size,'特写')
+ assert.match(root.querySelector('.production-episode-plan').textContent,/尚未设置视觉基调/);click('修改视觉基调');root.querySelector('dialog textarea').value=' 暖色低饱和，胶片颗粒 ';await save()
+ assert.equal(command.kind,'basic_info');assert.equal(command.value.visual_style,'暖色低饱和，胶片颗粒');assert.equal(Object.hasOwn(command.value,'id'),false)
 })

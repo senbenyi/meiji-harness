@@ -14,6 +14,9 @@ export class TextProductionExecutor extends UnitProductionExecutor {
   async createUnits(ctx,project,input){
     const units=await prepareText(this.projects,ctx.task.node_type,project,input,{signal:ctx.signal})
     if(input.revise||input.review)for(const unit of units){ctx.signal.throwIfAborted();unit.initial_candidate_ref??=await this.projects.documents.writeArtifact(project.basic_info.id,JSON.stringify(await currentCandidate(this.projects,project.basic_info.id,ctx.task.node_type,unit)),{extension:'json'});unit.initial_action=input.review?'review':'revise'}
+    // 资料在准备步骤就整理进执行单元，准备记录能列出本次用到的剧本、资产等；模型步骤执行时仍按最新项目重新整理。
+    const hooks=nodeBoxes[ctx.task.node_type].pipeline
+    if(hooks.prepareUnit)for(let i=0;i<units.length;i++){ctx.signal.throwIfAborted();units[i]=(await hooks.prepareUnit.call(this,ctx,project,units[i])).unit}
     return units
   }
   async executeUnit(ctx){

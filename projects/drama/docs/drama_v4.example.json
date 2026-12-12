@@ -6,7 +6,10 @@
     "name": "章节剧本示例",
     "creation_mode": "剧本",
     "aspect_ratio": "9:16",
-    "output_language": "zh-CN"
+    "output_language": "zh-CN",
+    "episode_minutes": 5,
+    "episode_tolerance": 0.2,
+    "visual_style": ""
   },
   "source": {
     "current_revision_id": null,
@@ -22,7 +25,7 @@
     "type": "ai",
     "data": {
       "title": "",
-      "chapters": []
+      "episodes": []
     },
     "state": {
       "status": "empty",
@@ -31,7 +34,7 @@
       "reason": "",
       "rules": {},
       "checkpoint": null,
-      "chapter_reviews": []
+      "episode_reviews": []
     }
   },
   "asset_library": {
@@ -44,9 +47,12 @@
   "image_basis": {
     "items": []
   },
+  "asset_references": [],
   "asset_retention": {
     "ids": []
   },
+  "episode_assets": [],
+  "stale_steps": [],
   "shot_design": {
     "shots": []
   },

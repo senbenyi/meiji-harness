@@ -18,8 +18,6 @@ export function validatePrompt(unit,fields){
  fields=orderedCuts(unit,fields)
  const text=keys.map(key=>fields[key]).join('\n'),body=fields[unit.mode==='reference'?'detailed_description':'integrated_multimodal_description']
  if(/\b(?:img|char|character|scene|shot|clip)_[A-Za-z0-9_-]+/.test(text))fail('最终文本不能包含内部资源ID，使用固定参考标签')
- const outsideDialogue=text.replace(/<d>[\s\S]*?<\/d>/g,'').replace(/“[^”]*”|"[^"]*"/g,'')
- if(/[\u3400-\u9fff]/.test(outsideDialogue))fail('描述正文使用英文；原语仅保留对白或引号内可见文字')
  const pictureCount=unit.mode==='reference'?material.pictures.length:unit.mode==='first_frame'?(material.clip.last_image_id?2:1):0
  if(ids(text,'Picture').some(n=>n<1||n>pictureCount)||ids(text,'Audio').some(n=>n<1||n>material.audio.length)||ids(text,'Subject').some(n=>n<1||n>material.subjects.length)||ids(text,'Video').length)fail('出现未提供的参考编号')
  if(unit.mode==='reference'){
@@ -61,8 +59,8 @@ export function validatePrompt(unit,fields){
  let time=0
  for(const [index,shot]of shots.entries()){
   if(Number(shot[1])!==index+1)fail('镜头编号须从1连续递增')
-  const segment=body.slice(shot.index+shot[0].length,shots[index+1]?.index??body.length).replace(/<d>[\s\S]*?<\/d>/g,''),content=shots[index+1]?segment.replace(/\bcut(?:s)?\s+to\s*$/i,''):segment,cuts=content.match(/\bcut(?:s)?\s+to\b/gi)||[]
-  if(cuts.length>(index===0?0:1))fail('正文存在未标注的cut to切镜；每次切镜用新的[Shot N] At MM:SS.mmm，连续镜头则描述摄影机移动')
+  const segment=body.slice(shot.index+shot[0].length,shots[index+1]?.index??body.length).replace(/<d>[\s\S]*?<\/d>/g,''),content=shots[index+1]?segment.replace(/(?:\bcut(?:s)?\s+to|切(?:到|至|回))\s*$/i,''):segment,cuts=content.match(/\bcut(?:s)?\s+to\b|切(?:到|至|回)/gi)||[]
+  if(cuts.length>(index===0?0:1))fail('正文存在未标注的切镜（cut to、切到、切至、切回）；每次切镜用新的[Shot N] At MM:SS.mmm，连续镜头则描述摄影机移动')
   const tail=body.slice(shot.index+shot[0].length),stamp=tail.match(/^\s+At (\d{2}):(\d{2})\.(\d{3}),/)
   if(index===0){if(stamp)fail('首镜不写切镜时间');continue}
   if(!stamp)fail('后续镜头需At MM:SS.mmm切镜时间')

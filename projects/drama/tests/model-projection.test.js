@@ -16,16 +16,16 @@ test('可写投影继承类型枚举与必填，排除程序字段且不修改�
 })
 
 test('节点数据严格限制目标字段，拒绝整个项目、状态与伪造稳定ID',()=>{
- const valid={title:'剧本',chapters:[{title:'章节',scenes:[{location:'营帐',time:'日',interior_exterior:'内景',body:'实际正文'}]}]}
+ const valid={title:'剧本',episodes:[{title:'集',scenes:[{location:'营帐',time:'日',interior_exterior:'内景',estimated_seconds:60,body:'实际正文'}]}]}
  assert.deepEqual(parseCandidate('script_adaptation',{},valid),valid)
- for(const output of [{...valid,state:{status:'confirmed'}},{...valid,shot_design:{shots:[]}}, {...valid,chapters:[{...valid.chapters[0],id:'forged'}]},createProjectDocument({id:'p',name:'项目'})])assert.throws(()=>parseCandidate('script_adaptation',{},output))
+ for(const output of [{...valid,state:{status:'confirmed'}},{...valid,shot_design:{shots:[]}}, {...valid,episodes:[{...valid.episodes[0],id:'forged'}]},createProjectDocument({id:'p',name:'项目'})])assert.throws(()=>parseCandidate('script_adaptation',{},output))
  assert.throws(()=>validateReview(valid));assert.deepEqual(validateReview({status:'passed',issues:[],suggestions:[]}).status,'passed')
- const chapter=outputContract('script_adaptation',{chapter_id:'ch'},'revise')
- assert.deepEqual(chapter.required,['title','scenes']);assert.equal(chapter.properties.id,undefined)
- assert.deepEqual(chapter.properties.scenes.items.required,['location','time','interior_exterior','body']);assert.deepEqual(chapter.properties.scenes.items.properties.interior_exterior.enum,['内景','外景'])
- assert.throws(()=>parseCandidate('script_adaptation',{},{...valid,chapters:[{title:'章节',scenes:[{...valid.chapters[0].scenes[0],interior_exterior:'内'}]}]}))
- assert.throws(()=>parseCandidate('script_adaptation',{},{...valid,chapters:[{title:'章节',scenes:[{...valid.chapters[0].scenes[0],scene_number:1}]}]}))
- assert.deepEqual(targetScope('script_adaptation',{chapter_id:'ch'},'revise').chapter_id,'ch')
+ const episode=outputContract('script_adaptation',{episode_id:'ch'},'revise')
+ assert.deepEqual(episode.required,['title','scenes']);assert.equal(episode.properties.id,undefined)
+ assert.deepEqual(episode.properties.scenes.items.required,['location','time','interior_exterior','estimated_seconds','body']);assert.deepEqual(episode.properties.scenes.items.properties.interior_exterior.enum,['内景','外景'])
+ assert.throws(()=>parseCandidate('script_adaptation',{},{...valid,episodes:[{title:'集',scenes:[{...valid.episodes[0].scenes[0],interior_exterior:'内'}]}]}))
+ assert.throws(()=>parseCandidate('script_adaptation',{},{...valid,episodes:[{title:'集',scenes:[{...valid.episodes[0].scenes[0],scene_number:1}]}]}))
+ assert.deepEqual(targetScope('script_adaptation',{episode_id:'ch'},'revise').episode_id,'ch')
  assert.deepEqual(targetScope('script_adaptation',{},'review').write_paths,[])
 })
 
@@ -33,7 +33,7 @@ test('冻结项目业务视图完整保留业务字段和文件引用，不暴�
  const p=createProjectDocument({id:'p',name:'快照'}),before=structuredClone(p)
  p.script_adaptation.state.checkpoint={task_id:'secret-author-task'}
  const view=projectBusinessView(p)
- for(const key of Object.keys(p).filter(k=>k!=='node_states'&&k!=='script_adaptation'&&k!=='image_basis'&&k!=='asset_retention'))assert.deepEqual(view[key],p[key])
+ for(const key of Object.keys(p).filter(k=>k!=='node_states'&&k!=='script_adaptation'&&k!=='image_basis'&&k!=='asset_references'&&k!=='asset_retention'&&k!=='episode_assets'&&k!=='stale_steps'))assert.deepEqual(view[key],p[key])
  assert.equal(view.image_basis,undefined);assert.equal(view.asset_retention,undefined)
  assert.equal(view.node_states,undefined);assert.equal(view.script_adaptation.state,undefined)
  view.basic_info.name='模型局部对象';assert.deepEqual(p.basic_info,before.basic_info)
@@ -42,7 +42,7 @@ test('冻结项目业务视图完整保留业务字段和文件引用，不暴�
 
 test('正文和提示词由文件内容Schema派生，分镜名称关系与程序字段隔离',async()=>{
  const script=outputContract('script_adaptation',{}),shot=outputContract('shot_design',{}),prompt=outputContract('video_prompt',{})
- assert.equal(script.properties.chapters.items.properties.scenes.items.properties.body.type,'string')
+ assert.equal(script.properties.episodes.items.properties.scenes.items.properties.body.type,'string')
  assert.equal(shot.properties.shots.items.properties.scene.oneOf[0].type,'string')
  assert.equal(shot.properties.shots.items.properties.characters.items.properties.name.type,'string')
  assert.equal(shot.properties.shots.items.properties.beats.items.properties.dialogues.items.properties.speaker.type,'string')

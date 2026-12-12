@@ -37,32 +37,34 @@ test('缺文件、无模型返回、部分工具失败和无工具文本响应�
  const [text]=await history({files:{'artifacts/trace.json':{messages:[{role:'assistant',content:'普通回复'},{role:'user',content:'请通过工具提交'}]}}}).display.read('session',{id:'event'});assert.equal(text.model_exchange.response.messages[0].content,'普通回复');assert.deepEqual(text.model_exchange.tools,[]);assert.equal(text.model_exchange.program_messages.length,1)
 })
 
-test('步骤默认展示三段摘要，展开实际消息与工具，HTML按文本展示',async t=>{
+test('模型步骤按时间顺序分成模型输入、模型输出、工具结果三条，各自展开为JSON，HTML按文本展示',async t=>{
  const f=history(),[card]=await f.display.read('session',{id:'event'}),dom=new JSDOM('<main/>');t.after(()=>dom.window.close());let reads=0
  const ui=createTaskOperation(dom.window.document,{loadMessage:async()=>{reads++;return card},getMessage:()=>null,copy:async()=>{},onNotify:()=>{}});t.after(()=>ui.dispose());dom.window.document.querySelector('main').append(ui.element);ui.update(groupTaskMessages([compactDisplay(card)])[0]);const root=ui.element.shadowRoot
- assert.match(root.querySelector('.exchange-overview').textContent,/发送 · 联合改编.*模型返回 · 工具调用 · read_contract — 查看输出字段要求.*工具执行 · read_contract · 已完成/);assert.equal(root.querySelectorAll('.activity-events').length,0);assert.equal(reads,0);assert.equal(root.querySelector('.step').open,false)
- const step=root.querySelector('.step');step.open=true;await step.ontoggle();assert.equal(reads,1)
- assert.deepEqual([...step.querySelectorAll('.exchange-section>h4')].map(el=>el.textContent),['1. 发送给模型','2. 模型返回','3. 程序执行工具'])
- assert.match(step.textContent,/当次完整规则|上轮工具返回|read_contract|fields/);assert.doesNotMatch(step.textContent,/不应展示的内部推理|完整输入记录|完整输出记录/);assert.equal(root.querySelector('img'),null)
- assert.match(step.querySelector('[data-expand=sent-0]>summary').textContent,/系统规则（system）/);assert.match(step.querySelector('[data-expand=sent-1]>summary').textContent,/任务或反馈（user）/);assert.equal(step.querySelector('[data-expand=sent-0]').open,false)
- const response=step.querySelector('[data-expand=received-0]'),tool=step.querySelector('[data-expand=tool-0]');assert.equal(response.open,true);assert.match(response.querySelector('summary').textContent,/模型消息（assistant） - tool_calls/);assert.equal(tool.open,true)
- const result=[...tool.querySelectorAll('.payload')].find(el=>el.querySelector('h4')?.textContent==='程序执行结果');assert.deepEqual(JSON.parse(result.querySelector('pre').textContent),{fields:['goal','plot_text']});assert.equal(tool.querySelector('[data-expand=raw-tool-0]').open,false)
+ const rows=[...root.querySelectorAll('[data-expand=process] > .body > details')];assert.deepEqual(rows.map(el=>el.className),['step','step-part','step-part'])
+ assert.match(rows[0].querySelector('summary').textContent,/^2\. 模型输入 · /);assert.match(rows[1].querySelector('summary').textContent,/^模型输出 · .*tool_call：read_contract/);assert.match(rows[2].querySelector('summary').textContent,/^工具结果 · read_contract（已完成/)
+ assert.equal(root.querySelector('.exchange-overview'),null);assert.equal(reads,0);assert.ok(rows.every(el=>!el.open))
+ const open=async el=>{el.open=true;await el.ontoggle();return el.querySelector('.record-json')?.textContent}
+ const sentText=JSON.parse(await open(rows[0]));assert.equal(reads,1);assert.equal(sentText.model,'codex-gpt');assert.deepEqual(sentText.messages.map(m=>[m.role,m.content]),[['system','当次完整规则'],['user','当次目标 <img src=x onerror=alert(1)>'],['tool','上轮工具返回']])
+ assert.deepEqual(JSON.parse(await open(rows[1])),{tool_calls:[{name:'read_contract'}]});assert.equal(reads,1,'同一步骤的三条共用一次读取')
+ assert.deepEqual(JSON.parse(await open(rows[2])),{fields:['goal','plot_text']});assert.match(rows[2].querySelector('h4').textContent,/read_contract · 已返回/)
+ assert.doesNotMatch(root.textContent,/不应展示的内部推理|原始输入记录|原始输出记录/);assert.equal(root.querySelector('img'),null)
 })
 
-test('收起摘要保留当次目标，多个工具的错误和未返回不冒充完成',async t=>{
- const f=history();f.task.metadata.instruction='按原著制定改编原则';const [card]=await f.display.read('s',{compact:true});assert.equal(card.model_call.goal,'按原著制定改编原则')
+test('收起时的条目标题如实写出工具调用及其状态，失败和未返回不冒充完成',async t=>{
+ const f=history();const [card]=await f.display.read('s',{compact:true})
  const dom=new JSDOM('<main/>');t.after(()=>dom.window.close());const ui=createTaskOperation(dom.window.document,{getMessage:()=>null,loadMessage:async()=>{throw Error('摘要不得读取详情')},copy:async()=>{},onNotify:()=>{}});t.after(()=>ui.dispose())
- ui.update(groupTaskMessages([{...card,activities:[{tool:'read_skill',title:'读取生成规则',status:'failed',detail:'文件不可读取'},{tool:'read_unit',title:'查看本次任务资料',status:'pending',detail:'尚无工具返回记录'}]}])[0]);const root=ui.element.shadowRoot,text=root.querySelector('.exchange-overview').textContent
- assert.match(text,/发送 · 按原著制定改编原则/);assert.match(text,/工具调用 · read_skill — 读取生成规则；read_unit — 查看本次任务资料/);assert.match(text,/read_skill · 失败 · 文件不可读取/);assert.match(text,/read_unit · 尚未确认返回/);assert.doesNotMatch(text,/已完成/)
- ui.update(groupTaskMessages([{...card,activities:[]}])[0]);assert.match(root.querySelector('.exchange-overview').textContent,/未记录工具调用，展开查看返回内容/)
- ui.update(groupTaskMessages([{...card,activities:[],activity_notice:'记录缺失'}])[0]);assert.match(root.querySelector('.exchange-overview').textContent,/工具调用记录暂不可读取.*执行记录暂不可读取/)
+ const captions=()=>[...ui.element.shadowRoot.querySelectorAll('.step-part > summary')].map(el=>el.textContent)
+ ui.update(groupTaskMessages([{...card,activities:[{tool:'read_skill',title:'读取生成规则',status:'failed',detail:'文件不可读取'},{tool:'read_unit',title:'查看本次任务资料',status:'pending',detail:'尚无工具返回记录'}]}])[0])
+ assert.match(captions()[0],/tool_call：read_skill、read_unit/);assert.match(captions()[1],/read_skill（失败，文件不可读取）、read_unit（未确认返回，尚无工具返回记录）/);assert.doesNotMatch(captions()[1],/已完成/)
+ ui.update(groupTaskMessages([{...card,activities:[]}])[0]);assert.equal(captions().length,1,'没有工具调用时不出现工具结果条目');assert.doesNotMatch(captions()[0],/tool_call/)
 })
 
-test('混合模型返回明确标注content与tool_calls，纯文本不冒充工具调用',async t=>{
+test('模型输出同时有文字和工具调用时两者都在JSON里，纯文本输出不出现tool_calls',async t=>{
  const dom=new JSDOM('<main/>');t.after(()=>dom.window.close());const f=history({files:{'artifacts/trace.json':{messages:[{role:'assistant',content:'先读取契约',tool_calls:[call]},trace.messages[1]]}}}),[card]=await f.display.read('s',{id:'event'})
- const ui=createTaskOperation(dom.window.document,{getMessage:()=>card,copy:async()=>{},onNotify:()=>{}});t.after(()=>ui.dispose());ui.update(groupTaskMessages([compactDisplay(card)])[0]);const root=ui.element.shadowRoot,step=root.querySelector('.step');step.open=true;await step.ontoggle()
- assert.match(step.querySelector('[data-expand=received-0]>summary').textContent,/content \+ tool_calls/);assert.match(step.querySelector('[data-expand=received-0]').textContent,/先读取契约/)
- card.model_exchange.response.messages=[{role:'assistant',content:'仅文本返回'}];ui.update(groupTaskMessages([{...compactDisplay(card),label:'更新'}])[0]);const current=root.querySelector('.step');await current.ontoggle();assert.match(current.querySelector('[data-expand=received-0]>summary').textContent,/ - content$/);assert.doesNotMatch(current.querySelector('[data-expand=received-0]>summary').textContent,/tool_calls/)
+ const ui=createTaskOperation(dom.window.document,{getMessage:()=>card,copy:async()=>{},onNotify:()=>{}});t.after(()=>ui.dispose());ui.update(groupTaskMessages([compactDisplay(card)])[0]);const root=ui.element.shadowRoot
+ const output=async()=>{const row=root.querySelector('.step-part');row.open=true;await row.ontoggle();return JSON.parse(row.querySelector('.record-json').textContent)}
+ assert.deepEqual(await output(),{content:'先读取契约',tool_calls:[{name:'read_contract'}]})
+ card.model_exchange.response.messages=[{role:'assistant',content:'仅文本返回'}];ui.update(groupTaskMessages([{...compactDisplay(card),label:'更新'}])[0]);assert.deepEqual(await output(),{content:'仅文本返回'})
 })
 
 for(const [verdict,label,tone]of [['passed','审核通过','passed'],['content_issue','审核未通过','rejected'],['upstream_issue','审核未通过','rejected'],['rule_conflict','审核未通过','rejected'],[null,'待结论','pending'],['unknown','待结论','pending']])test(`审核步骤摘要独立展示真实结论：${verdict}`,async t=>{

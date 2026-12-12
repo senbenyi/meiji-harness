@@ -1,7 +1,11 @@
 import {element,showPanelDialog} from './ui/panel-dom.js'
 import {requiredAssetIds,imageOutdated} from '../node_box/asset_preparation/ui/asset-definition.js'
+// 各素材卡片里人工填写的图片要求：只保留在当前页面，页面重画后仍在。
+const imageRequirements=new Map()
 const names={characters:'人物',clothing:'服装',props:'道具',scenes:'场景',character_looks:'人物造型'}
-export function productionControls({root,section,project,stage,command,request,run,openEditor,openFields,openFile,fileUrl,active,assetStates={}}){
+export function productionControls({root,section,project,stage,command,request,run,openEditor,openFields,openFile,fileUrl,active,assetStates={},clipIds=null}){
+ // clipIds给定时只显示这些分片（某一集），保存时仍提交全部分片。
+ const shownClips=project.clip_arrangement.clips.filter(clip=>!clipIds||clipIds.has(clip.id))
  const button=(text,fn)=>{const b=element('button',text);b.type='button';b.onclick=async()=>{try{await fn()}catch(error){const notice=root.querySelector('[role=status]');if(notice){notice.textContent=error.message;notice.hidden=false}}};return b}
  const controls=element('div','','production-media-controls')
  const inputFile=(label,accept,action)=>{const field=element('input');field.type='file';field.accept=accept;field.hidden=true;field.setAttribute('aria-label',label);field.onchange=async()=>{const file=field.files?.[0];if(!file)return;try{if(file.size>48*1024*1024)throw new Error('文件最多48MiB');const bytes=new Uint8Array(await file.arrayBuffer());let data='';for(let i=0;i<bytes.length;i+=32768)data+=String.fromCharCode(...bytes.subarray(i,i+32768));await action(btoa(data),file.name)}catch(error){section.querySelector('[role=status]').textContent=error.message;section.querySelector('[role=status]').hidden=false}};const wrap=element('span');wrap.append(button(label,()=>field.click()),field);return wrap}
@@ -36,53 +40,71 @@ export function productionControls({root,section,project,stage,command,request,r
   controls.append(element('p','本步骤可选：没有图片的镜头按文生视频生成，也可在分片中设置首尾帧；有图片的镜头按参考图生成。','meta production-asset-optional'))
   const add=element('div','','node-ui-buttons');for(const kind of Object.keys(names))add.append(button(`新增${names[kind]}`,()=>addDefinition(kind)));controls.append(add)
   const looks=new Map(project.asset_library.character_looks.map(look=>[look.id,look]))
-  // 从素材移除这张候选图；图片库仍保留文件。
-  // 删除为图片右上角的垃圾桶图标。
-  const removeButton=(targetId,imageId)=>{const remove=button('',()=>command({kind:'image_remove',stage:'asset_preparation',target_id:targetId,image_id:imageId}));remove.classList.add('production-image-remove');remove.setAttribute('aria-label','删除图片');remove.title='删除图片';remove.innerHTML='<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg>';return remove}
-  const framed=(image,targetId,imageId)=>{const frame=element('div','','production-image-frame');frame.append(image,removeButton(targetId,imageId));return frame}
   const needed=requiredAssetIds(project)
   const nameOf=(rows,id)=>rows.find(row=>row.id===id)?.name
   for(const groupKind of ['characters','scenes','clothing','props']){
    const assets=project.asset_library[groupKind],group=element('section','','production-asset-group');group.dataset.assetKind=groupKind;group.append(element('h4',groupKind==='characters'?'人物与造型':names[groupKind]));controls.append(group)
    if(!assets.length)group.append(element('p',`暂无${names[groupKind]}定义。`,'meta'))
-   // 人物造型紧跟在所属人物之后展示。
-   const entries=groupKind==='characters'?assets.flatMap(character=>[['characters',character],...project.asset_library.character_looks.filter(look=>look.character_id===character.id).map(look=>['character_looks',look])]):assets.map(asset=>[groupKind,asset])
-   for(const [kind,asset] of entries){const card=element('article','',`production-card asset-work-card${kind==='character_looks'?' asset-look-card':''}`),strip=element('div','','production-image-strip'),actions=element('div','','node-ui-buttons');card.dataset.assetId=asset.id;card.dataset.assetKind=kind;card.append(element('h4',kind==='character_looks'?`造型：${asset.name}`:asset.name),element('p',asset.description))
+   // 人物造型不单开卡片：造型图与操作都放在所属人物的卡片里。
+   const entries=assets.map(asset=>[groupKind,asset])
+   for(const [kind,asset] of entries){const own=kind==='characters'?project.asset_library.character_looks.filter(look=>look.character_id===asset.id):[],card=element('article','','production-card asset-work-card'),strip=element('div','','production-image-strip'),actions=element('div','','node-ui-buttons');card.dataset.assetId=asset.id;card.dataset.assetKind=kind;card.append(element('h4',asset.name),element('p',asset.description))
     // 人物描述下方逐行列出该人物的每套造型，并关联到具体的服装与道具。
     if(kind==='characters'){const linked=(rows,ids)=>ids.map(id=>`${nameOf(rows,id)}（${id}）`).join('、');project.asset_library.character_looks.filter(look=>look.character_id===asset.id).forEach((look,index)=>{const line=element('p',[`造型${index+1}：${look.name}`+(look.description?`，${look.description}`:''),`服装：${linked(project.asset_library.clothing,look.clothing_ids)||'未指定'}`,look.prop_ids.length?`道具：${linked(project.asset_library.props,look.prop_ids)}`:'',look.hair_and_makeup?`发型与妆容：${look.hair_and_makeup}`:''].filter(Boolean).join('；'),'meta production-character-look-line');line.dataset.lookId=look.id;card.append(line)})}
-    // 该人物各套造型的图一排并列展示：已选用的图优先，否则取最新候选。
-    if(kind==='characters'){const own=project.asset_library.character_looks.filter(look=>look.character_id===asset.id);if(own.length){const gallery=element('section','','production-look-gallery'),row=element('div','','production-look-row');gallery.append(element('h5',`${asset.name}·造型图（${own.length} 套）`),row);own.forEach((look,index)=>{const figure=element('figure','','production-look-figure'),imageId=look.selected_image_id||look.image_ids.at(-1);figure.dataset.lookId=look.id;figure.append(imageId?framed(thumbnail(imageUrl(imageId),`${asset.name}·${look.name}`),look.id,imageId):element('p','暂无图片','production-image-empty'),element('figcaption',`造型${index+1}：${look.name}`+(!look.selected_image_id&&look.image_ids.length>1?`（${look.image_ids.length} 张候选）`:'')));row.append(figure)});card.append(gallery)}}
-    if(kind==='character_looks')card.append(element('p',[`所属人物：${nameOf(project.asset_library.characters,asset.character_id)}`,`服装：${asset.clothing_ids.map(id=>nameOf(project.asset_library.clothing,id)).join('、')||'未指定'}`,asset.prop_ids.length?`道具：${asset.prop_ids.map(id=>nameOf(project.asset_library.props,id)).join('、')}`:''].filter(Boolean).join('；'),'meta production-look-parts'))
-    const generation=assetStates[asset.id],base=asset.selected_image_id?'已选用':asset.image_ids.length?'待选图':needed.has(asset.id)?'待生成':'按需准备'
     // 出图任务的真实状态优先；失败时保留原有图片状态并说明原因。
-    const status=generation?.status==='running'?'生成中':generation?.status==='queued'?'排队中':generation?.status==='failed'?(asset.image_ids.length?`${base} · 上次生成失败`:'生成失败'):base
+    const statusOf=row=>{const generation=assetStates[row.id],base=row.selected_image_id?'已选用':row.image_ids.length?'已有图片':needed.has(row.id)?'待生成':'按需准备';return generation?.status==='running'?'生成中':generation?.status==='queued'?'排队中':generation?.status==='failed'?(row.image_ids.length?`${base} · 上次生成失败`:'生成失败'):base}
+    const generation=assetStates[asset.id],status=statusOf(asset)
     const statusLine=element('p',`${names[kind]}图 · ${status}`,'production-asset-status');if(generation)statusLine.dataset.generation=generation.status
     card.append(statusLine);if(imageOutdated(project,kind,asset))card.append(element('p','资产描述已修改，现有图片按旧描述生成，可能需要重新生成。','meta production-asset-outdated'));if(generation?.status==='failed'&&generation.reason)card.append(element('p',`失败原因：${generation.reason}`,'error production-asset-failure'))
     const usedBy=[...project.shot_design.shots].sort((a,b)=>a.sequence-b.sequence).filter(shot=>shot.scene_id===asset.id||shot.props.some(prop=>prop.prop_id===asset.id)||shot.characters.some(character=>{const look=looks.get(character.look_id);return character.character_id===asset.id||character.look_id===asset.id||look?.clothing_ids.includes(asset.id)||look?.prop_ids.includes(asset.id)}))
     card.append(element('p',usedBy.length?'用于：'+usedBy.map(shot=>`镜头 ${String(shot.sequence).padStart(2,'0')}`).join('；'):'尚未关联镜头。','production-asset-usage'))
-    if(!asset.image_ids.length)strip.append(element('p','暂无图片','production-image-empty'))
-    for(const imageId of asset.image_ids){const item=element('div');const selected=asset.selected_image_id===imageId;item.append(framed(thumbnail(imageUrl(imageId),`${asset.name}候选`),asset.id,imageId),button(selected?'已选用':'选用此图',()=>command({kind:'image_select',stage:'asset_preparation',target_id:asset.id,image_id:imageId})));strip.append(item)}
-    actions.append(inputFile('导入并选用图片','image/png,image/jpeg,image/webp',base64=>command({kind:'image_import',stage:'asset_preparation',target_id:asset.id,base64})),button('从图片库选用',()=>gallery(asset)),button(kind==='characters'?'AI生成基础图':'AI生成此素材',()=>run('asset_preparation',{target_id:asset.id,regenerate:!!asset.image_ids.length})))
-    if(kind==='characters'){const own=project.asset_library.character_looks.filter(look=>look.character_id===asset.id);if(own.length){const wanted=own.length>1?[asset,...own]:own;actions.append(button(own.length>1?`AI生成基础图和全部造型（${wanted.length} 张）`:'AI生成造型图（1 张）',()=>run('asset_preparation',{character_id:asset.id,regenerate:wanted.every(row=>row.image_ids.length)})))}}
-    if(kind==='character_looks'&&asset.selected_image_id)actions.append(button('同时用作人物基础参考',()=>command({kind:'image_select',stage:'asset_preparation',target_id:asset.id,image_id:asset.selected_image_id,use_for_character:true})))
-    if(kind==='characters'){
-      actions.append(button('编辑稳定声线',()=>openFields('编辑稳定声线',{description:asset.voice_profile.description},value=>{const library=structuredClone(project.asset_library),character=library.characters.find(c=>c.id===asset.id);character.voice_profile.description=value.description;character.voice_profile.revision++;return {kind:'product',stage:'asset_preparation',value:library,expected_revision:project.node_states.asset_preparation.product_revision}})))
-      const clean=element('input');clean.type='checkbox';clean.setAttribute('aria-label',`${asset.name}声线样本为单人干净声音`);const label=element('label','确认样本为单人干净声线（无其他人声/音乐）');label.prepend(clean)
-      actions.append(label,inputFile('导入音色样本','audio/*',base64=>{if(!clean.checked)throw new Error('请先确认样本为单人干净声音');return command({kind:'audio_import',stage:'asset_preparation',character_id:asset.id,base64,confirmed_clean:true})}))
-      if(asset.voice_profile.reference_audio_ref){const audio=element('audio');audio.controls=true;audio.src=fileUrl(asset.voice_profile.reference_audio_ref);audio.preload='metadata';card.append(audio)}
+    // 卡位一排：参考图、（人物）基础图、实际图。每个卡位只显示当前使用的一张图：已选用的，否则最新一张。
+    const imageTypes='image/png,image/jpeg,image/webp',current=row=>row.selected_image_id||row.image_ids.at(-1)||null
+    const requirement=element('input');requirement.type='text';requirement.className='production-image-requirement';requirement.placeholder='图片要求';requirement.setAttribute('aria-label',`${asset.name}的图片要求`);requirement.value=imageRequirements.get(asset.id)||'';requirement.oninput=()=>imageRequirements.set(asset.id,requirement.value)
+    const generate=input=>{const text=(imageRequirements.get(asset.id)||'').trim();return run('asset_preparation',text?{...input,image_requirement:text}:input)}
+    const small=(text,fn,label)=>{const b=button(text,fn);b.classList.add('production-slot-button');b.setAttribute('aria-label',label);return b}
+    // 导入先选来源：本地文件或素材库。
+    const chooseSource=(title,picker,onLibrary)=>{const dialog=element('dialog','','production-editor production-import-source'),bar=element('div','','node-ui-buttons'),close=()=>{if(dialog.open)dialog.close();dialog.remove()};bar.append(button('从本地导入',()=>{close();picker.click()}),button('从素材库导入',()=>{close();return onLibrary()}),button('取消',close));dialog.setAttribute('aria-label',title);dialog.append(element('h3',title),bar);root.append(dialog);showPanelDialog(dialog);dialog.addEventListener('close',()=>dialog.remove(),{once:true})}
+    const slot=({role,title,caption,owner,imageId,onRemove,removeLabel,onFile,onLibrary,onGenerate,onEdit})=>{
+     const box=element('div','','production-image-slot'),wrap=inputFile(`${title}：本地文件`,imageTypes,onFile),picker=wrap.querySelector('input'),open=()=>chooseSource(`导入${title}`,picker,onLibrary),bar=element('div','','production-slot-actions');wrap.hidden=true;box.dataset.slot=role;box.dataset.slotOwner=owner.id
+     if(imageId){const frame=element('div','','production-image-frame'),remove=button('',onRemove);remove.classList.add('production-image-remove');remove.setAttribute('aria-label',removeLabel);remove.title=removeLabel;remove.innerHTML='<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg>';frame.append(thumbnail(imageUrl(imageId),`${owner.name}${title}`),remove);box.append(frame)}
+     else{const empty=button(`${role==='reference'?'参考图':role==='base'?'基础图':'实际图'}\n点击导入`,open);empty.classList.add('production-image-empty','production-image-import');empty.setAttribute('aria-label',`导入${title}`);box.append(empty)}
+     box.append(element('p',caption,'production-image-caption'))
+     if(onGenerate)bar.append(small('AI生成',onGenerate,`AI生成${title}`));if(imageId)bar.append(small('导入',open,`重新导入${title}`));if(onEdit)bar.append(small('编辑',onEdit,`编辑${title}`))
+     box.append(bar,wrap);strip.append(box)
     }
-    actions.append(button('编辑素材定义',()=>openFields('编辑素材定义',{name:asset.name,description:asset.description,...(kind==='scenes'?{layout:asset.layout,entrances:asset.entrances,landmarks:asset.landmarks}:{}),...(kind==='character_looks'?{hair_and_makeup:asset.hair_and_makeup}:{})},value=>{const library=structuredClone(project.asset_library);Object.assign(library[kind].find(a=>a.id===asset.id),value);return {kind:'product',stage:'asset_preparation',value:library,expected_revision:project.node_states.asset_preparation.product_revision}})))
-    card.append(strip,actions);group.append(card)
+    // 图片卡位（基础图或实际图）：导入后即使用；AI生成时后台按“原图、基础图、参考图”的顺序选参考。
+    const slotStatus=row=>{const state=assetStates[row.id]?.status;return state==='running'?'生成中':state==='queued'?'排队中':state==='failed'?'生成失败':current(row)?'':needed.has(row.id)?'待生成':''}
+    const imageSlot=(role,title,label,row,onEdit)=>{const imageId=current(row),status=slotStatus(row);slot({role,title,caption:label+(status?` · ${status}`:''),owner:row,imageId,removeLabel:'删除图片（素材库中仍保留）',onRemove:()=>command({kind:'image_remove',stage:'asset_preparation',target_id:row.id,image_id:imageId}),onFile:base64=>command({kind:'image_import',stage:'asset_preparation',target_id:row.id,base64}),onLibrary:()=>gallery(row),onGenerate:()=>generate({target_id:row.id,regenerate:true}),onEdit})}
+    const editDefinition=(kind,asset)=>()=>openFields(kind==='character_looks'?'编辑造型定义':'编辑定义',{name:asset.name,description:asset.description,...(kind==='scenes'?{layout:asset.layout,entrances:asset.entrances,landmarks:asset.landmarks}:{}),...(kind==='character_looks'?{hair_and_makeup:asset.hair_and_makeup}:{}),...(kind==='characters'?{voice_description:asset.voice_profile.description}:{})},value=>{const library=structuredClone(project.asset_library),target=library[kind].find(a=>a.id===asset.id),{voice_description,...definition}=value;Object.assign(target,definition);if(kind==='characters'&&voice_description!==target.voice_profile.description){target.voice_profile.description=voice_description;target.voice_profile.revision++};return {kind:'product',stage:'asset_preparation',value:library,expected_revision:project.node_states.asset_preparation.product_revision}})
+    {const reference=project.asset_references.find(row=>row.asset_id===asset.id)
+     slot({role:'reference',title:'参考图',caption:'参考图',owner:asset,imageId:reference?.image_id||null,removeLabel:'移除参考图',onRemove:()=>command({kind:'reference_remove',stage:'asset_preparation',target_id:asset.id}),onFile:base64=>command({kind:'reference_import',stage:'asset_preparation',target_id:asset.id,base64}),onLibrary:()=>gallery(asset,imageId=>command({kind:'reference_import',stage:'asset_preparation',target_id:asset.id,image_id:imageId}))})}
+    if(own.length){imageSlot('base','基础图','基础图',asset);own.forEach((look,index)=>imageSlot('actual',`造型${index+1}`,`造型${index+1}：${look.name}`,look,editDefinition('character_looks',look)))}
+    else imageSlot('actual','实际图','实际图',asset)
+    // 卡片按钮只保留定义编辑；多套造型的人物另有一键生成。
+    actions.append(button('编辑定义',editDefinition(kind,asset)))
+    if(own.length>1)actions.append(button(`AI生成全部（${own.length+1} 张）`,()=>generate({character_id:asset.id,regenerate:[asset,...own].every(row=>row.image_ids.length)})))
+    card.append(strip,requirement,actions)
+    own.forEach((look,index)=>{const state=assetStates[look.id]
+     if(imageOutdated(project,'character_looks',look))card.append(element('p',`造型${index+1}的描述已修改，现有图片按旧描述生成，可能需要重新生成。`,'meta production-asset-outdated'))
+     if(state?.status==='failed'&&state.reason)card.append(element('p',`造型${index+1}失败原因：${state.reason}`,'error production-asset-failure'))
+    })
+    group.append(card)
    }
   }
  }
  if(stage==='clip_arrangement'){
-  for(const clip of project.clip_arrangement.clips){const card=element('article','','production-card'),mode=element('select'),first=element('input'),last=element('input');card.append(element('h4',`分片 ${clip.sequence}`));mode.setAttribute('aria-label','视频模式');for(const [value,label]of [['reference','参考生视频'],['text','文生视频'],['first_frame','首尾帧']]){const option=element('option',label);option.value=value;mode.append(option)}mode.value=clip.mode;first.value=clip.first_image_id||'';last.value=clip.last_image_id||'';first.placeholder='首帧图片ID';last.placeholder='可选尾帧图片ID'
+  const clips=shownClips,shots=new Map(project.shot_design.shots.map(shot=>[shot.id,shot])),named=(rows,id)=>rows.find(row=>row.id===id)?.name,brief=(text,size)=>text.length>size?text.slice(0,size)+'…':text
+  if(clips.length){const total=clips.reduce((sum,clip)=>sum+clip.duration_seconds,0);controls.append(element('p',`共 ${clips.length} 个分片，总时长 ${total} 秒，平均每段 ${(total/clips.length).toFixed(1)} 秒；每段最长 15 秒。`,'meta production-clip-summary'))}
+  for(const clip of shownClips){const card=element('article','','production-card'),mode=element('select'),first=element('input'),last=element('input');card.dataset.clipId=clip.id;card.append(element('h4',`分片 ${clip.sequence} · ${clip.duration_seconds}秒`))
+   const used=clip.sources.map(row=>({shot:shots.get(row.shot_id),beats:row.beat_ids})).filter(row=>row.shot),sequences=used.map(row=>row.shot.sequence),scenes=[...new Set(used.map(row=>named(project.asset_library.scenes,row.shot.scene_id)).filter(Boolean))],people=[...new Set(used.flatMap(row=>row.shot.characters.map(item=>named(project.asset_library.characters,item.character_id))).filter(Boolean))]
+   const actions=used.flatMap(row=>row.shot.beats.filter(beat=>row.beats.includes(beat.id)).map(beat=>beat.action)),hasImages=used.some(row=>row.shot.reference_images.length)
+   card.append(element('p',[`场景：${scenes.join('、')||'未指定'}`,`镜头 ${sequences.length>1?`${sequences[0]}～${sequences.at(-1)}`:sequences[0]}`,`${actions.length} 个节拍`,people.length?`人物：${people.join('、')}`:''].filter(Boolean).join('；'),'meta production-clip-source'),element('p',brief(actions.join(' / '),160),'production-clip-actions'),element('p',clip.mode==='first_frame'?'模式：首尾帧（手动设置）':clip.mode==='reference'?'模式：参考生视频（所含镜头已绑定素材图）':hasImages?'模式：文生视频（手动设置）':'模式：文生视频（所含镜头没有素材图）','meta production-clip-mode'))
+   ;mode.setAttribute('aria-label','视频模式');for(const [value,label]of [['reference','参考生视频'],['text','文生视频'],['first_frame','首尾帧']]){const option=element('option',label);option.value=value;mode.append(option)}mode.value=clip.mode;first.value=clip.first_image_id||'';last.value=clip.last_image_id||'';first.placeholder='首帧图片ID';last.placeholder='可选尾帧图片ID'
    card.append(mode,first,button('选首帧',()=>gallery({name:'首帧'},id=>{first.value=id})),last,button('选尾帧',()=>gallery({name:'尾帧'},id=>{last.value=id})),element('p','首尾帧模式与参考图片/音色样本互斥；更换模式后需重新生成本分片提示词。','meta'),button('保存分片模式',()=>{const clips=project.clip_arrangement.clips.map(c=>c.id===clip.id?{...c,mode:mode.value,first_image_id:mode.value==='first_frame'?first.value||null:null,last_image_id:mode.value==='first_frame'?last.value||null:null}:c);return command({kind:'product',stage:'clip_arrangement',value:{clips},expected_revision:project.node_states.clip_arrangement.product_revision})}));controls.append(card)
   }
  }
  if(stage==='video_render'){
-  for(const clip of project.clip_arrangement.clips){const card=element('article','','production-card');card.append(element('h4',`分片 ${clip.sequence} · ${clip.duration_seconds}秒`))
+  for(const clip of shownClips){const card=element('article','','production-card');card.append(element('h4',`分片 ${clip.sequence} · ${clip.duration_seconds}秒`))
    card.append(inputFile('导入视频候选','video/*',base64=>command({kind:'video_import',stage:'video_render',clip_id:clip.id,base64})),button('生成/重生成此分片',()=>run('video_render',{unit_id:clip.id,regenerate:true})))
    for(const take of project.videos.filter(v=>v.clip_id===clip.id)){const video=element('video');video.controls=true;video.preload='metadata';video.src=fileUrl(take.file_ref);card.append(video,element('p',`提示词版本 ${take.prompt_revision} · 实际 ${take.duration_seconds.toFixed(2)}秒 · ${take.status==='approved'?'已人工选用':take.status==='rejected'?'已拒绝':'待检查候选'}`),button(take.status==='approved'?'已选用此视频':'检查画面/对白/声线后选用',()=>command({kind:'video_select',stage:'video_render',take_id:take.id})),button('拒绝此候选',()=>command({kind:'video_reject',stage:'video_render',take_id:take.id}))) }
    for(const take of project.videos.filter(v=>v.clip_id===clip.id&&v.status==='approved')){

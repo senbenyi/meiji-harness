@@ -1,3 +1,4 @@
+import {clearStale} from '../../../drama_runtime/stale.js'
 import {projectNodeStates} from '../../../shared/production/production_stages.js'
 import {uid,readJSON,stageStep} from './execution_support.js'
 
@@ -49,7 +50,10 @@ export class UnitProductionExecutor {
   async finish(ctx){
     const id=ctx.task.metadata.project_id,stage=ctx.task.node_type
     const project=await this.projects.documents.mutate(id,p=>{ctx.signal.throwIfAborted();const human=this.requiresConfirmation(ctx,p)
-      projectNodeStates(p)[stage].status=human?'draft':'confirmed';projectNodeStates(p)[stage].reason=human?'已生成候选，请人工检查并选用':'本阶段已完成';if(!human)projectNodeStates(p)[stage].opinion='';return p})
+      projectNodeStates(p)[stage].status=human?'draft':'confirmed';projectNodeStates(p)[stage].reason=human?'已生成候选，请人工检查并选用':'本阶段已完成';if(!human)projectNodeStates(p)[stage].opinion=''
+      // 本次执行覆盖的集，这一步不再过期；只处理单个分片时不取消整集的标记。
+      const unitId=ctx.task.metadata.options?.unit_id,episodes=p.script_adaptation.data.episodes.map(row=>row.id);if(!unitId||unitId==='script')clearStale(p,stage);else if(episodes.includes(unitId))clearStale(p,stage,[unitId])
+      return p})
     this.service.notify(ctx.task);return {result:{saved:true,stage,status:projectNodeStates(project)[stage].status,requires_confirmation:projectNodeStates(project)[stage].status==='draft'}}
   }
 }

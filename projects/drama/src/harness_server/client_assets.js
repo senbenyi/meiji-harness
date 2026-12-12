@@ -15,6 +15,7 @@ export const clientAssets=new Map([
  ['client/ui/panel-shell.js',new URL('../client/ui/panel-shell.js',import.meta.url)],
  ['client/ui/project-ui.css',new URL('../client/ui/project-ui.css',import.meta.url)],
  ['client/ui/readable.js',new URL('../client/ui/readable.js',import.meta.url)],
+ ['client/ui/record-view.js',new URL('../client/ui/record-view.js',import.meta.url)],
  ['client/ui/settings-ui.js',new URL('../client/ui/settings-ui.js',import.meta.url)],
  ['client/ui/task-operation.js',new URL('../client/ui/task-operation.js',import.meta.url)],
  ['client/ui/task-presentation.js',new URL('../client/ui/task-presentation.js',import.meta.url)],

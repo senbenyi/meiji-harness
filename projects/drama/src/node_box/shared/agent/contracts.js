@@ -1,6 +1,8 @@
 import {validateDocumentSchema} from '../../../drama_runtime/document_validation.js'
 import {nodeDataFormats} from '../../../drama_runtime/model_projection.js'
 import {textStages} from './rules.js'
+// 这些节点的按集单元使用单独的提交契约。
+export const episodeContractStages=['script_adaptation','video_prompt']
 export const object=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false})
 export const string={type:'string'}, text={type:'string',minLength:1}, list=items=>({type:'array',items})
 export const reviewContract=object({status:{type:'string',enum:['passed','content_issue','upstream_issue','rule_conflict']},issues:list(object({location:text,evidence:text,reason:text,suggestion:text})),suggestions:list(string)})
@@ -13,7 +15,7 @@ export function outputContract(stage,unit,action='generate',frozenContract){
  if(!textStages.includes(stage)||!['generate','review','revise'].includes(action))throw new TypeError('此阶段没有文本模型契约')
  if(frozenContract)return structuredClone(frozenContract)
  const format=expandedNodeFormat(stage)
- const selected=stage==='script_adaptation'&&unit?.chapter_id&&action!=='review'?'chapter':action
+ const selected=episodeContractStages.includes(stage)&&unit?.episode_id&&action!=='review'?'episode':action
  if(format[selected]?.type!=='json'||!format[selected].schema)throw new TypeError('文本返回格式缺少JSON Schema')
  return format[selected].schema
 }

@@ -38,7 +38,7 @@ test('制作节点会话仅展示当次保存的数据，文本不解释成HTML'
   assert.match(details.textContent, /当次分段/)
   assert.match(details.textContent, /<img src=x>故事正文/)
   assert.equal(details.querySelector('img'), null)
-  assert.match(details.textContent, /完整输出记录/)
+  assert.match(details.textContent, /程序执行 · /); assert.match(details.textContent, /"output"/)
 })
 
 test('未知节点和旧快照仍可展开完整输入输出，保留复制兜底', async t => {
@@ -47,7 +47,7 @@ test('未知节点和旧快照仍可展开完整输入输出，保留复制兜�
   const details = root.querySelector('[data-expand="step:step"]')
   details.open = true; await details.ontoggle()
   assert.match(details.textContent, /旧输入/); assert.match(details.textContent, /旧结果/)
-  await [...details.querySelectorAll('button')].find(button => button.textContent === '复制步骤输出').onclick()
-  assert.deepEqual(JSON.parse(copied()), result)
+  await [...details.querySelectorAll('button')].find(button => button.textContent === '复制步骤记录').onclick()
+  assert.deepEqual(JSON.parse(copied()), { input, output: result })
   assert.match(root.querySelector('.outcome').textContent, /操作完成，已保存/)
 })

@@ -1,3 +1,5 @@
+import {assertUpstreamFresh,clearStale} from '../../../drama_runtime/stale.js'
+import {clipEpisodeId} from '../../clip_arrangement/runtime/pipeline.js'
 import {readScript,scriptText} from '../../../shared/text/script.js'
 import {projectNodeStates} from '../../../shared/production/production_stages.js'
 import {nodeBoxes,manualStage} from '../../registry.js'
@@ -24,7 +26,7 @@ export class ProductionService {
     for(const task of tasks){const key=task.metadata.project_id+':'+task.node_type;if(!latest.has(key)||latest.get(key).queue_order<task.queue_order)latest.set(key,task)}
     for(const task of latest.values())try{const detail=this.projects.records.tasks.detail(this.projects.records.scope,task.group_id);await this.projects.documents.mutate(task.metadata.project_id,p=>{if(projectNodeStates(p)[task.node_type].status==='partial'){projectNodeStates(p)[task.node_type].status='draft';projectNodeStates(p)[task.node_type].reason=detail.reason||'上次执行中断，可从检查点继续'}return p})}catch(error){if(error.code!=='ENOENT')throw error}
   }
-  async exportScript(project){if(!project.script_adaptation.data.chapters.length)throw new TypeError('尚无章节剧本');return scriptText(await readScript(this.projects.documents,project))}
+  async exportScript(project){if(!project.script_adaptation.data.episodes.length)throw new TypeError('尚无集剧本');return scriptText(await readScript(this.projects.documents,project))}
   executorFor(stage){const executor=this.executors.get(stage);if(!executor)throw new TypeError(`未知制作步骤：${stage}`);return executor}
   plan(task){return task.metadata.production?this.executorFor(task.node_type).plan(task):[{kind:task.action,name:task.name,executor:'program'}]}
   notify(task){this.projects.emit('updated',{project_id:task.metadata.project_id,session_ids:[task.metadata.session_id]})}
@@ -55,6 +57,8 @@ export class ProductionService {
       const project=await projects.context(sessionId,projectId),id=project.basic_info.id,existing=projects.records.tasks.detail(projects.records.scope,groupId)
       if(existing){if(existing.tasks[0].metadata.project_id!==id||existing.tasks[0].node_type!==stage||JSON.stringify(existing.tasks[0].metadata.options)!==JSON.stringify(options))throw new TypeError('同一请求ID不能改变制作任务');return}
       if(projects.activeExecution(id))throw Object.assign(new Error('短剧已有执行任务'),{code:'PROJECT_ACTIVE'})
+      // 上一步已过期时不能以它为输入：指定集只看该集，指定分片看它所在的集，否则看全部集。
+      {const unit=options.unit_id&&options.unit_id!=='script'?options.unit_id:null,clip=unit&&project.clip_arrangement.clips.find(row=>row.id===unit);assertUpstreamFresh(project,stage,clip?clipEpisodeId(project,clip):unit)}
       let instruction=stage==='script_adaptation'&&source==='conversation'?(options.instruction||''):options.instruction??projectNodeStates(project)[stage].opinion
       const metadata={production:true,document_version:4,text_contract_version:stage==='script_adaptation'?2:stage==='shot_design'?6:stage==='asset_design'?1:stage==='video_prompt'?4:2,project_id:id,session_id:sessionId,source_session_id:sessionId,instruction,goal:stage==='script_adaptation'?'完整阅读原剧本，按用户要求改编成适合拍成视频的完整剧本':instruction||`执行${projectStages.find(s=>s.id===stage).title}`,options,source_revision_id:project.source.current_revision_id}
       if(stage==='script_adaptation'){
@@ -96,7 +100,9 @@ export class ProductionService {
   async confirm(document,stage){if(!nodeBoxes[stage])throw new TypeError('未知制作步骤');await nodeBoxes[stage].confirm?.call(this,document);await this.images.validate(document)}
   async manual(ctx,command){
     const {projects}=this,id=ctx.task.metadata.project_id,stage=command.stage||command.node_type||'project';ctx.signal.throwIfAborted()
-    if(command.kind==='confirm_stage'&&stage==='script_adaptation')throw new TypeError('剧本改编在审核覆盖全部章节后自动确认，不提供人工确认')
+    if(command.kind==='clear_stale')return {next:await projects.documents.mutate(id,p=>{ctx.signal.throwIfAborted();if(!clearStale(p,stage,[command.episode_id??null]))throw new TypeError('该步骤没有过期标记');return p})}
+    if(command.kind==='confirm_stage'&&stage==='script_adaptation')throw new TypeError('剧本改编在审核覆盖全部集后自动确认，不提供人工确认')
+    if(command.kind==='confirm_stage'&&stage==='clip_arrangement')throw new TypeError('分片编排由程序完成，不提供人工确认')
     if(command.kind==='confirm_stage'&&stage==='asset_preparation')throw new TypeError('核心资产在所需图片齐全后自动完成，不提供人工确认')
     if(command.kind==='confirm_stage'&&['asset_design','shot_design'].includes(stage))throw new TypeError(`${projectStages.find(row=>row.id===stage).title}在独立审核通过后自动完成，不提供人工确认`)
     if(command.kind==='confirm_stage')return {next:await projects.documents.mutate(id,async p=>{ctx.signal.throwIfAborted();if(projectNodeStates(p)[stage].product_revision!==command.expected_revision)throw Object.assign(new Error('产物已变化，请刷新后确认'),{code:'EDIT_CONFLICT'});await this.confirm(p,stage);ctx.signal.throwIfAborted();projectNodeStates(p)[stage].status='confirmed';projectNodeStates(p)[stage].reason='人工检查确认';projectNodeStates(p)[stage].opinion='';return p})}

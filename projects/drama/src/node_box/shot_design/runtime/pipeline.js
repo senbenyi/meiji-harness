@@ -1,5 +1,6 @@
+import {pruneClipProducts} from '../../shared/production/downstream.js'
 import {readScript} from '../../../shared/text/script.js'
-import {pruneRetained} from '../../asset_design/runtime/pipeline.js'
+import {pruneRetained,episodeAssetIds} from '../../asset_design/runtime/pipeline.js'
 import {projectNodeStates} from '../../../shared/production/production_stages.js'
 import {uid} from '../../shared/production/execution_support.js'
 import {upsert} from '../../../shared/text/source.js'
@@ -41,22 +42,30 @@ export function applyCandidate(next,unit,output,files={}){
     if(added.length)projectNodeStates(next).asset_design.reason=`分镜新增资产：${added.join('、')}`
     for(const kind of Object.keys(next.asset_library)){const merged=output.assets[kind].map(asset=>{const old=next.asset_library[kind].find(row=>row.id===asset.id);if(!old)return asset;return {...asset,image_ids:[...new Set([...old.image_ids,...asset.image_ids])],selected_image_id:asset.selected_image_id??old.selected_image_id, ...(kind==='characters'?{voice_profile:{...asset.voice_profile,reference_audio_ref:asset.voice_profile.reference_audio_ref??old.voice_profile.reference_audio_ref,revision:Math.max(old.voice_profile.revision,asset.voice_profile.revision)}}:{})}});next.asset_library[kind]=upsert(next.asset_library[kind],merged)}
     if(output.shots.some(s=>s.beats.some(b=>b.duration_seconds>15)))throw new TypeError('单节拍不能超过15秒，请按实际动作分成可独立表达的节拍')
+    // 一个节拍只有一个机位：机位字段里写了切换，说明应拆成两个节拍。
+    for(const shot of output.shots)shot.beats.forEach((beat,index)=>{if(/切到|切至|切回|切换到|切换至|随后切|再切|接着切/.test([beat.shot_size,beat.camera,beat.camera_movement,beat.composition].join('\n')))throw new TypeError(`镜头 ${shot.sequence} 节拍 ${index+1} 的机位里写了切换。一个节拍只写一个机位，切到新机位请另起一个节拍`)})
     if(!output.shots.length)throw new TypeError('分镜必须非空')
     const existing=next.shot_design.shots
-    if(new Set(output.shots.map(s=>s.id)).size!==output.shots.length||new Set(output.shots.map(s=>s.sequence)).size!==output.shots.length)throw new TypeError('全篇镜头ID和sequence必须唯一')
-    const normalized=output.shots.map(shot=>({...shot,revision:(existing.find(s=>s.id===shot.id)?.revision||0)+1,script_revision:projectNodeStates(next).script_adaptation.product_revision}))
-    next.shot_design.shots=normalized.sort((a,b)=>a.sequence-b.sequence).map((shot,index)=>({...shot,sequence:index+1}))
+    if(new Set(output.shots.map(s=>s.id)).size!==output.shots.length||new Set(output.shots.map(s=>s.sequence)).size!==output.shots.length)throw new TypeError('本集镜头ID和sequence必须唯一')
+    const normalized=output.shots.map(shot=>({...shot,episode_id:unit.episode_id,revision:(existing.find(s=>s.id===shot.id)?.revision||0)+1,script_revision:projectNodeStates(next).script_adaptation.product_revision})).sort((a,b)=>a.sequence-b.sequence)
+    // 只替换本集镜头，其他集保留；全片按集顺序连续编号，已不存在的集的镜头排在最后。
+    const order=next.script_adaptation.data.episodes.map(episode=>episode.id),rank=id=>{const index=order.indexOf(id);return index<0?order.length:index}
+    const others=existing.filter(shot=>shot.episode_id!==unit.episode_id).sort((a,b)=>a.sequence-b.sequence)
+    next.shot_design.shots=[...others,...normalized].map((shot,index)=>({shot,index})).sort((a,b)=>rank(a.shot.episode_id)-rank(b.shot.episode_id)||a.index-b.index).map(({shot},index)=>({...shot,sequence:index+1}))
     pruneRetained(next)
+    pruneClipProducts(next)
 }
 export async function prepareText(projects,project,input){
- if(projectNodeStates(project).script_adaptation.status!=='confirmed'||!project.script_adaptation.data.chapters.length)throw new TypeError('请先确认完整改编剧本')
+ if(projectNodeStates(project).script_adaptation.status!=='confirmed'||!project.script_adaptation.data.episodes.length)throw new TypeError('请先确认完整改编剧本')
  if(!['confirmed','draft'].includes(projectNodeStates(project).asset_design.status)||!project.asset_library.characters.length&&!project.asset_library.scenes.length)throw new TypeError('请先完成资产设定，分镜只引用资产设定中的人物、场景、道具和服装')
- if(input.unit_id&&input.unit_id!=='script')throw new TypeError('文字分镜只处理完整剧本，请使用script单元')
- return [{id:uid('unit'),kind:'shots',context_mode:'complete'}]
+ // 分镜按集执行：指定集只做这一集；不指定时逐集各做一次（审核和修改只处理已有分镜的集）。
+ const episodes=project.script_adaptation.data.episodes,selected=input.unit_id&&input.unit_id!=='script'?episodes.filter(episode=>episode.id===input.unit_id):episodes.filter(episode=>!(input.revise||input.review)||project.shot_design.shots.some(shot=>shot.episode_id===episode.id))
+ if(!selected.length)throw new TypeError(input.unit_id&&input.unit_id!=='script'?'指定集不存在':'全篇尚无可修改分镜')
+ return selected.map(episode=>({id:uid('unit'),kind:'shots',context_mode:'complete',episode_id:episode.id}))
 }
 /** 当前分镜及其引用到的资产定义。 */
 export async function currentCandidate(projects,projectId,unit,project){
- const shots=project.shot_design.shots;if(!shots.length)throw new TypeError('全篇尚无可修改分镜')
+ const shots=project.shot_design.shots.filter(shot=>shot.episode_id===unit.episode_id).sort((a,b)=>a.sequence-b.sequence).map((shot,index)=>({...shot,sequence:index+1}));if(!shots.length)throw new TypeError('本集尚无可修改分镜')
  const ids=new Set(shots.flatMap(s=>[s.scene_id,...s.characters.flatMap(c=>[c.character_id,c.look_id]),...s.props.map(p=>p.prop_id)]).filter(Boolean))
  for(const look of project.asset_library.character_looks.filter(l=>ids.has(l.id)))for(const id of [look.character_id,...look.clothing_ids,...look.prop_ids])ids.add(id)
  return {assets:Object.fromEntries(Object.entries(project.asset_library).map(([kind,rows])=>[kind,rows.filter(row=>ids.has(row.id))])),shots}
@@ -69,9 +78,14 @@ export function currentAssets(project){
 /** 开始时冻结完整剧本正文与资产设定，生成、审核和修订共用同一份资料。 */
 export async function prepareUnit(ctx,project,unit){
  const script=await readScript(this.projects.documents,project)
- if(!script.chapters.length)throw new TypeError('完整剧本不存在')
+ if(!script.episodes.length)throw new TypeError('完整剧本不存在')
  ctx.signal.throwIfAborted()
- const prepared={...unit,context_mode:'complete',material:{script:{title:script.title,chapters:script.chapters.map(({title,scenes})=>({title,scenes}))},assets:assetView(project.asset_library,currentAssets(project))}}
+ const index=script.episodes.findIndex(episode=>episode.id===unit.episode_id);if(index<0)throw new TypeError('指定集不存在')
+ const episode=script.episodes[index],ids=episodeAssetIds(project,unit.episode_id),all=currentAssets(project)
+ // 本集做过资产提取时只给本集的资产及这些人物的造型，否则给全剧资产。
+ const assets=ids?Object.fromEntries(Object.entries(all).map(([kind,rows])=>[kind,rows.filter(row=>kind==='character_looks'?ids.has(row.character_id):ids.has(row.id))])):all
+ const previous=index?script.episodes[index-1]:null
+ const prepared={...unit,context_mode:'complete',material:{script:{title:script.title,episode_number:index+1,episode_count:script.episodes.length,episodes:[{title:episode.title,scenes:episode.scenes}],...(previous?{previous_episode_ending:previous.scenes.at(-1).body.slice(-300)}:{})},assets:assetView(project.asset_library,assets),frame:{aspect_ratio:project.basic_info.aspect_ratio},visual_style:project.basic_info.visual_style}}
  const unitRef=await this.projects.documents.writeArtifact(project.basic_info.id,JSON.stringify(prepared),{extension:'json'})
  return {unit:prepared,unitRef}
 }

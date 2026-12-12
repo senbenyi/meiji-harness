@@ -32,3 +32,9 @@ export function projectNodeStates(document){
  })
  return states
 }
+
+/** 每集参考时长与浮动范围；时长由编剧为每场估算的成片秒数累加，不按字数换算。 */
+export function episodePlan(basic){
+ const minutes=basic.episode_minutes,tolerance=basic.episode_tolerance,seconds=value=>Math.round(value*60)
+ return {reference_minutes:minutes,tolerance,min_minutes:+(minutes*(1-tolerance)).toFixed(2),max_minutes:+(minutes*(1+tolerance)).toFixed(2),reference_seconds:seconds(minutes),min_seconds:seconds(minutes*(1-tolerance)),max_seconds:seconds(minutes*(1+tolerance))}
+}

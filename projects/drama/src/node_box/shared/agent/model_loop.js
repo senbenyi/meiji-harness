@@ -17,7 +17,7 @@ export async function modelTurn({ctx,projects,models,unit,unitRef,snapshot,snaps
   const tools=createAgentTools({...input,context})
   if(limits){
     const estimated=estimateTokens(JSON.stringify(messages)+JSON.stringify(tools.tools)),available=limits.contextWindow-limits.maxOutputTokens
-    if(estimated>available)throw Object.assign(new TypeError(`模型输入约${estimated}token，超过所选模型可用输入上限${available}token（上下文${limits.contextWindow}，预留输出${limits.maxOutputTokens}），请缩短原剧本或改为分章修改，也可切换上下文更大的模型`),{code:'MODEL_INPUT_LIMIT'})
+    if(estimated>available)throw Object.assign(new TypeError(`模型输入约${estimated}token，超过所选模型可用输入上限${available}token（上下文${limits.contextWindow}，预留输出${limits.maxOutputTokens}），请缩短原剧本或改为分集修改，也可切换上下文更大的模型`),{code:'MODEL_INPUT_LIMIT'})
   }
   const promptRef=await projects.documents.writeArtifact(projectId,JSON.stringify(messages),{extension:'json'})
   ctx.recordPrompt({model:config.text.model,messages:[{role:'user',content:JSON.stringify({messages_ref:promptRef})}],input:{unit_ref:unitRef,snapshot_ref:snapshotRef||ctx.task.metadata.snapshot_ref,messages_ref:promptRef,action,stage}})
@@ -31,7 +31,7 @@ export async function modelTurn({ctx,projects,models,unit,unitRef,snapshot,snaps
   const assistant=await client.turn({baseUrl:config.baseUrl,apiKey:config.apiKey,model:config.text.model,messages,tools:tools.tools,toolChoice,signal:ctx.signal,requestId:ctx.step.id,record})
   ctx.signal.throwIfAborted()
   const outputText=JSON.stringify(assistant),outputTokens=estimateTokens(outputText)
-  if(limits?outputTokens>limits.maxOutputTokens:outputText.length>160000)throw Object.assign(new TypeError(limits?`模型单轮输出约${outputTokens}token，超过所选模型单次输出上限${limits.maxOutputTokens}token，请精简剧本或改为分章修改后重试`:'模型单轮输出超过160000字符，请精简剧本或改为分章修改后重试'),{code:'MODEL_OUTPUT_LIMIT'})
+  if(limits?outputTokens>limits.maxOutputTokens:outputText.length>160000)throw Object.assign(new TypeError(limits?`模型单轮输出约${outputTokens}token，超过所选模型单次输出上限${limits.maxOutputTokens}token，请精简剧本或改为分集修改后重试`:'模型单轮输出超过160000字符，请精简剧本或改为分集修改后重试'),{code:'MODEL_OUTPUT_LIMIT'})
   const {output,validationError,delta,trace:state}=await tools.execute(assistant)
   const noToolCalls=!assistant.tool_calls?.length
   const trace={phase,action,...state,messages:delta,validation_error:validationError,no_tool_calls:noToolCalls}

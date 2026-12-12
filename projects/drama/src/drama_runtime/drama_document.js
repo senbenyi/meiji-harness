@@ -121,21 +121,40 @@ const productSchemas = {
   }),
   // 图片生成时所依据的资产文字定义，仅用于提示“描述已改，旧图可能需要重出”，不阻断流程。
   image_basis: object({ items: array(object({ image_id: id, definition: string() })) }),
+  // 人工为素材导入的参考图：AI生成该素材时作为参考发送，不算作素材的候选图。
+  asset_references: array(object({ asset_id: id, image_id: id })),
   // 资产设定已不再收录、但仍被现有分镜引用而暂时保留的资产；分镜保存后自动清理。
   asset_retention: object({ ids: array(id) }),
+  // 每集用到的资产（人物、服装、道具、场景），由按集执行的资产设定记录；资产库本身全剧共用。
+  episode_assets: array(object({ episode_id: id, asset_ids: array(id) })),
+  // 上级修改后已过期的「集 × 步骤」；episode_id为null表示全片步骤（剪辑、导出）。由保存时统一维护。
+  stale_steps: array(object({ episode_id: nullable(id), stage: { type: 'string', enum: ['asset_design', 'shot_design', 'clip_arrangement', 'video_prompt', 'video_render', 'editing', 'delivery'] }, reason: string() })),
   shot_design: object({
     shots: array(
       object({
         id,
+        // 所属集：剧本中集的ID；镜头按集生成和替换。
+        episode_id: id,
         sequence: integer(1),
         revision: integer(1),
         script_revision: integer(1),
         scene_id: nullable(id),
+        // 场面调度：所在区域、背景可见的地标、光线、镜头在轴线的哪一侧、群众与次要人物。
+        area: string(),
+        background: string(),
+        lighting: string(),
+        camera_side: string(),
+        extras: string(),
         characters: array(
           object({
             character_id: id,
             look_id: nullable(id),
+            // 出镜或仅画外音；仅画外音的人物不绑定参考图。
+            presence: { type: "string", enum: ["on_screen", "voice_only"] },
+            position: string(),
+            facing: string(),
             opening_state: string(),
+            ending_state: string(),
           }),
         ),
         props: array(
@@ -151,7 +170,11 @@ const productSchemas = {
             id,
             duration_seconds: number(),
             action: string(),
+            // 一个节拍只有一个机位：景别、机位与角度、运动、构图分开填写。
+            shot_size: string(),
             camera: string(),
+            camera_movement: string(),
+            composition: string(),
             scene_changes: string(),
             effects: string(),
             dialogues: array(dialogue),
@@ -279,6 +302,11 @@ export const projectDocumentSchema = object({
       enum: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"],
     },
     output_language: string(1),
+    // 每集参考时长（分钟）与允许的上下浮动比例；剧本按此规划各集长度，不强制。
+    episode_minutes: number(),
+    episode_tolerance: number(),
+    // 全剧统一的视觉基调：色调、光线质感、镜头风格；视频提示词共用。
+    visual_style: string(),
   }),
   ...productSchemas,
   node_states: object(
@@ -298,7 +326,7 @@ for(const [kind,schema]of Object.entries(productSchemas.asset_library.properties
   if(kind==='character_looks')for(const [key,name]of [['character_id','character'],['clothing_ids','clothing'],['prop_ids','props']])modelName(schema.items,key,name);
 }
 const modelShots=productSchemas.shot_design.properties.shots,modelShot=modelShots.items,modelBeat=modelShot.properties.beats.items;
-readonlyFields(modelShot,['id','sequence','revision','script_revision','reference_images']);
+readonlyFields(modelShot,['id','episode_id','sequence','revision','script_revision','reference_images']);
 modelName(modelShot,'scene_id','scene');
 for(const [schema,pairs]of [[modelShot.properties.characters.items,[['character_id','name'],['look_id','look']]],[modelShot.properties.props.items,[['prop_id','name'],['holder_character_id','holder']]],[modelBeat.properties.dialogues.items,[['speaker_id','speaker']]]])for(const [key,name]of pairs)modelName(schema,key,name);
 readonlyFields(modelBeat,['id']);readonlyFields(modelBeat.properties.dialogues.items,['id']);
@@ -310,7 +338,7 @@ productSchemas.video_prompt.properties.items.items.properties.prompt_ref['x-cont
   promptFields(['integrated_multimodal_description','overall_soundscape','non_diegetic_music']),
 ]};
 projectDocumentSchema['x-model-targets']={
-  script_adaptation:{path:['script_adaptation','data'],chapter:'chapters',partialArray:'chapters'},
+  script_adaptation:{path:['script_adaptation','data'],episode:'episodes',partialArray:'episodes'},
   asset_design:{path:['asset_library'],content:'assets',omit:['character_looks']},
   shot_design:{path:['shot_design'],related:{assets:['asset_library']},partialArray:'shots'},
   video_prompt:{path:['video_prompt','items','*','prompt_ref'],content:'prompt',unitKey:'clip_id'},
@@ -343,6 +371,9 @@ export function createProjectDocument({
       creation_mode,
       aspect_ratio,
       output_language,
+      episode_minutes: 5,
+      episode_tolerance: 0.2,
+      visual_style: "",
     },
     source: { current_revision_id: null, revisions: [] },
     source_analysis: {
@@ -359,7 +390,10 @@ export function createProjectDocument({
       character_looks: [],
     },
     image_basis: { items: [] },
+    asset_references: [],
     asset_retention: { ids: [] },
+    episode_assets: [],
+    stale_steps: [],
     shot_design: { shots: [] },
     clip_arrangement: { clips: [] },
     video_prompt: { items: [] },
@@ -417,7 +451,7 @@ export function assertProjectDocument(document) {
   };
   const sources = index("sources", document.source.revisions),
     chapters = index("chapters", document.source_analysis.chapters);
-  if (document.script_adaptation.data.chapters.length && !document.script_adaptation.data.title.trim()) failure("script_adaptation", "剧本标题不能为空");
+  if (document.script_adaptation.data.episodes.length && !document.script_adaptation.data.title.trim()) failure("script_adaptation", "剧本标题不能为空");
   for (const [key, rows] of Object.entries(document.asset_library))
     index(key, rows);
   const shots = index("shots", document.shot_design.shots),
@@ -452,7 +486,7 @@ export function assertProjectDocument(document) {
     )
       failure("source_analysis.chapters.body", "分段正文长度与原稿不一致");
   }
-  index('script_chapters',document.script_adaptation.data.chapters);
+  index('script_episodes',document.script_adaptation.data.episodes);
   const assetIds = new Set();
   for (const rows of Object.values(document.asset_library))
     for (const asset of rows) {
@@ -493,7 +527,7 @@ export function assertProjectDocument(document) {
   const beatIndex = new Map(),
     dialogueIds = new Set();
   for (const shot of shots.values()) {
-    if (!document.script_adaptation.data.chapters.length) failure("shots", "镜头缺少完整剧本");
+    if (!document.script_adaptation.data.episodes.length) failure("shots", "镜头缺少完整剧本");
     requireId("scenes", shot.scene_id, "shots.scene_id");
     for (const row of shot.characters) {
       requireId("characters", row.character_id, "shots.characters");
@@ -651,7 +685,7 @@ export function editProjectProduct(
   } else if (['script_adaptation'].includes(stageId)) {
     next[stageId].data = structuredClone(value);
     next[stageId].state.checkpoint = null;
-    next[stageId].state.chapter_reviews=current.chapter_reviews.filter(review=>value.chapters.some(ch=>ch.id===review.id&&ch.title===review.title&&JSON.stringify(ch.scenes)===JSON.stringify(review.scenes)));
+    next[stageId].state.episode_reviews=current.episode_reviews.filter(review=>value.episodes.some(ch=>ch.id===review.id&&ch.title===review.title&&JSON.stringify(ch.scenes)===JSON.stringify(review.scenes)));
   } else next[stage.field] = structuredClone(value);
   next.document_revision++;
   projectNodeStates(next)[stageId] = {
@@ -661,6 +695,15 @@ export function editProjectProduct(
     reason: "人工修改，待重新核对",
     ...(['script_adaptation'].includes(stageId)?{checkpoint:null}:{}),
   };
+  if (stageId === "clip_arrangement") {
+    // 分片编排是程序步骤：人工只调整模式，保存即完成，但分片必须仍按顺序覆盖全部节拍。
+    // 分片按集编排：只要求已有分片的集覆盖该集全部节拍。
+    const arranged = new Set(next.clip_arrangement.clips.flatMap((clip) => clip.sources.map((row) => next.shot_design.shots.find((shot) => shot.id === row.shot_id)?.episode_id)));
+    const expected = [...next.shot_design.shots].filter((shot) => arranged.has(shot.episode_id)).sort((a, b) => a.sequence - b.sequence).flatMap((shot) => shot.beats.map((beat) => `${shot.id}:${beat.id}`));
+    const actual = [...next.clip_arrangement.clips].sort((a, b) => a.sequence - b.sequence).flatMap((clip) => clip.sources.flatMap((row) => row.beat_ids.map((beat) => `${row.shot_id}:${beat}`)));
+    if (!actual.length || JSON.stringify(expected) !== JSON.stringify(actual)) failure("clips", "分片需按顺序覆盖每个节拍且不重复");
+    Object.assign(projectNodeStates(next)[stageId], { status: "confirmed", reason: "已保存分片设置" });
+  }
   if (stageId === "shot_design" || stageId === "reference_binding") {
     const other =
       stageId === "shot_design" ? "reference_binding" : "shot_design";

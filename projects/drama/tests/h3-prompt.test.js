@@ -28,11 +28,13 @@ test('结构、编号、原语对白、说话人和切镜错误在保存前拒�
   {...valid,detailed_description:valid.detailed_description+' [Shot 2] At 00:10.000, Cut away.'},
   {...valid,detailed_description:valid.detailed_description+' [Shot 3] At 00:03.000, Cut away.'},
   {...valid,detailed_description:valid.detailed_description+' Cut to a close-up.'},
-  {...valid,detailed_description:valid.detailed_description+' 内部说明'},
+  {...valid,detailed_description:valid.detailed_description+' 随后切到张飞的近景。'},
   {...valid,detailed_description:valid.detailed_description+' img_abc'},
   {...valid,overall_soundscape:'a'.repeat(7001)}
  ]
  for(const fields of invalid)assert.throws(()=>compilePrompt(unit,fields),/H3提示词/)
+ // 描述文字可以用中文书写；固定结构保持原样。
+ assert.match(compilePrompt(unit,{...valid,detailed_description:valid.detailed_description+' 营帐内烛光摇曳，镜头缓慢推近。',overall_soundscape:'帐外风声，帐内烛火轻响。'}),/营帐内烛光摇曳/)
  assert.throws(()=>parsePrompt(unit,'普通中文旧提示词'),/重新生成/)
  assert.throws(()=>parsePrompt(unit,'extra instruction\n'+compilePrompt(unit,valid)),/结构外前缀/)
  const cut={...valid,detailed_description:valid.detailed_description+' [Shot 2] At 00:03.000, The opponent steps back.'};assert.ok(compilePrompt(unit,cut))

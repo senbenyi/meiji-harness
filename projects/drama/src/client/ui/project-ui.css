@@ -366,15 +366,6 @@ header,main,[role=status]{padding:16px}header{display:flex;align-items:center;ju
 .production-workspace .production-image-strip{display:flex;gap:8px;overflow-x:auto;margin:10px 0;max-width:100%}
 .production-workspace .production-image-strip>div{flex:0 0 96px}
 .production-workspace .production-image-strip img{display:block;width:96px;height:112px;object-fit:contain;background:#090a0c;border-radius:6px}
-.production-workspace .production-image-frame{position:relative}
-.production-workspace .production-image-remove{position:absolute;top:4px;right:4px;width:24px;height:24px;min-height:0;padding:0;display:grid;place-items:center;border-radius:50%;border:0;background:rgba(0,0,0,.6);color:#fff;cursor:pointer;opacity:.85}
-.production-workspace .production-image-remove:hover,.production-workspace .production-image-remove:focus-visible{opacity:1;background:#c0392b}
-.production-workspace .production-look-gallery{margin:10px 0}
-.production-workspace .production-look-gallery h5{margin:0 0 6px;font-size:13px}
-.production-workspace .production-look-row{display:flex;flex-wrap:nowrap;gap:10px;overflow-x:auto;max-width:100%}
-.production-workspace .production-look-figure{flex:0 0 120px;margin:0}
-.production-workspace .production-look-figure img{display:block;width:120px;height:200px;object-fit:contain;background:#090a0c;border-radius:6px}
-.production-workspace .production-look-figure figcaption{margin-top:4px;font-size:12px;line-height:1.4;overflow-wrap:anywhere}
 .production-workspace .production-gallery-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:10px;max-height:55vh;overflow:auto;margin:14px 0}
 .production-workspace .production-gallery-grid button{min-width:0;overflow-wrap:anywhere;padding:6px;background:#101114;border:1px solid #343a44;border-radius:8px;color:#b3bac5}
 .production-workspace .production-gallery-grid img{width:100%;height:110px;object-fit:contain}
@@ -460,3 +451,38 @@ header,main,[role=status]{padding:16px}header{display:flex;align-items:center;ju
 .production-rule-card{border:1px solid var(--border,#343a44);border-radius:10px;padding:12px;margin:12px 0}
 .production-rule-card h4{margin:0 0 8px}.production-rule-card textarea{box-sizing:border-box;display:block;width:100%;resize:vertical;margin:8px 0;padding:10px;background:var(--input-bg,#181a20);color:inherit;border:1px solid var(--border,#343a44);border-radius:6px;font:inherit}
 .production-rule-actions{display:flex;flex-wrap:wrap;gap:6px}.production-rule-confirm{margin-top:12px;padding:10px;border:1px solid var(--border,#66553d);border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere}.production-rule-confirm button{margin-right:6px}
+
+/* 剧集制作：分集tab与本集步骤子tab */
+.production-episode-tabs{margin-bottom:6px;flex-wrap:wrap}
+/* 步骤一排是下划线式标签页，与上面的分集按钮区分。 */
+.production-episode-steps{margin-bottom:12px;flex-wrap:wrap;gap:0 4px;padding:0;border-bottom:1px solid #383838;overflow:visible}
+.production-episode-steps button{flex:0 0 auto;margin-bottom:-1px;padding:8px 14px;border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;color:#9a9a9a}
+.production-episode-steps button:hover{color:#fff}
+.production-episode-steps [aria-selected=true]{background:transparent;color:#fff;border-bottom-color:#fff;font-weight:600}
+.production-episode-steps button:focus-visible{outline-offset:-2px}
+.production-episode-title{margin:0 0 8px}
+.production-episode-estimate[data-tone=warning],.production-episode-duration[data-tone=warning]{color:var(--workflow-red)}
+.production-episode-steps [data-tone=complete]::after{content:" ✓"}
+.production-episode-steps [data-tone=error]::after{content:" !"}
+.production-episode-steps [data-stale=true]::after,.production-episode-tabs [data-stale=true]::after{content:" 已过期";color:var(--workflow-red);font-size:.85em}
+.production-stale{display:flex;align-items:center;gap:12px;margin:0 0 12px;padding:8px 12px;border:1px solid var(--workflow-red);border-radius:6px}
+.production-stale p{margin:0;flex:1}
+.production-episode-plan{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.production-workspace .production-prompt-body{margin:8px 0 10px;font-family:inherit;max-height:420px;overflow:auto}
+.production-workspace .production-prompt-body[data-tone=error]{color:var(--workflow-red)}
+.production-workspace .production-image-caption{margin:4px 0;font-size:12px;line-height:1.4;color:#8f99a8;overflow-wrap:anywhere}
+.production-workspace .production-image-frame{position:relative}
+.production-workspace .production-image-remove{position:absolute;top:4px;right:4px;width:24px;height:24px;min-height:0;padding:0;display:grid;place-items:center;border-radius:50%;border:0;background:rgba(0,0,0,.6);color:#fff;cursor:pointer;opacity:.85}
+.production-workspace .production-image-remove:hover,.production-workspace .production-image-remove:focus-visible{opacity:1;background:#c0392b}
+.production-workspace .production-image-import{display:grid;place-items:center;width:96px;height:112px;min-height:0;padding:6px;background:transparent;cursor:pointer;white-space:pre-line;text-align:center;font-size:12px;line-height:1.5}
+.production-workspace .production-image-import:hover,.production-workspace .production-image-import:focus-visible{border-color:#dfc196;color:#dfc196}
+.production-workspace .production-image-requirement{display:block;width:100%;box-sizing:border-box;margin:0 0 10px;padding:8px 10px;border:1px solid #343a44;border-radius:6px;background:transparent;color:inherit;font:inherit}
+/* 参考图面板的卡位：参考图、基础图、实际图，各自带操作。 */
+.production-workspace .production-image-strip>.production-image-slot{flex:0 0 150px;display:flex;flex-direction:column;gap:4px}
+.production-workspace .production-image-slot[data-slot=reference]{padding-right:10px;margin-right:2px;border-right:1px dashed #2a2f38;flex-basis:160px}
+.production-workspace .production-image-slot img{width:150px;height:170px}
+.production-workspace .production-image-slot .production-image-import{width:150px;height:170px}
+.production-workspace .production-image-slot .production-image-caption{margin:0;min-height:2.8em}
+.production-workspace .production-slot-actions{display:flex;gap:4px;flex-wrap:nowrap}
+.production-workspace .production-slot-button{min-height:0;padding:3px 8px;font-size:12px;border-radius:6px}
+.production-workspace .production-import-source{max-width:360px}

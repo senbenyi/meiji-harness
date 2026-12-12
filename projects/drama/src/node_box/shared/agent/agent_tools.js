@@ -4,6 +4,11 @@ import {validateReview,parseCandidate} from './contracts.js'
 
 const str={type:'string'},integer={type:'integer',minimum:0}
 const define=(description,properties,execute,required=Object.keys(properties))=>({description,properties,required,execute})
+// 工具参数不是合法JSON时给模型的说明：指出出错位置附近的原文，只需修正格式，不必改内容。
+function malformedArguments(raw,cause){
+  const text=String(raw||''),at=Number(/position (\d+)/.exec(cause?.message||'')?.[1]),near=Number.isInteger(at)?text.slice(Math.max(0,at-40),at+20):''
+  return '工具参数不是合法JSON，本次提交没有被读取，与内容对错无关。'+(near?`出错位置在第${at}个字符附近：${JSON.stringify(near)}。`:'')+'常见原因：结尾多写或少写了}或]，字符串里的英文双引号没有转义，或字符串里直接换行。内容不用改，只修正格式后重新提交；对白里的引号建议用中文引号「」或“”。'
+}
 function pointer(value,path=''){
   if(!path)return value
   if(typeof path!=='string'||!path.startsWith('/'))throw new TypeError('需使用JSON Pointer')
@@ -54,6 +59,8 @@ export function createAgentTools({ctx,projects,unit,unitRef,snapshot,snapshotRef
   refs(project)
   for(const trace of traces)for(const message of trace.messages)if(message.role==='tool')try{const result=JSON.parse(message.content);refs(result);if(result.body)refs(JSON.parse(result.body))}catch{}
   const submit=action==='review'?'submit_review':'submit_candidate'
+  // 结果是对象时，其字段直接作为提交工具的参数，少一层嵌套。
+  const flat=context.contract?.type==='object'&&!!context.contract.properties&&!('output' in context.contract.properties)
   let accepted=null
   const registry={
     search_memory:define('检索任务适用的创作记忆索引',{query:str,offset:integer},args=>searchMemory(longMemory,args),[]),
@@ -123,12 +130,15 @@ export function createAgentTools({ctx,projects,unit,unitRef,snapshot,snapshotRef
       recordCandidateRead(start,Math.min(end,candidateText.length))
       return {body:candidateText.slice(start,end),characters:candidateText.length,start,end:Math.min(end,candidateText.length)}
     },[])}:{}),
-    [submit]:define('单独提交当前动作完整JSON结果，字段类型以参数Schema为准，不提交代码或表达式',{output:context.contract},async(args,calls)=>{
+    [submit]:define('单独提交当前动作完整JSON结果，结果字段直接作为工具参数，字段类型以参数Schema为准，不提交代码或表达式',flat?context.contract.properties:{output:context.contract},async(args,calls)=>{
+      // 结果字段直接作为参数；仍接受旧的{output:…}包装。
+      const output=flat&&!(Object.keys(args).length===1&&args.output&&typeof args.output==='object')?args:args.output
+      if(output===undefined)throw new TypeError('没有收到提交内容：请把结果字段直接作为工具参数提交')
       if(calls.length!==1)throw new TypeError('提交必须是当前动作唯一调用')
       if(!state.unitRead||action!=='generate'&&!state.candidateRead)throw new TypeError('提交前须读取完整单元资料以及最新候选')
       if(requireSourceCoverage&&(unit.source_spans||[]).some(span=>!covered(state.sourceRanges.filter(r=>r.source_revision_id===span.source_revision_id),span.start,span.end)))throw new TypeError('提交前必须读完当前分段正文')
       for(const ref of unit.read_refs||[]){const length=(await projects.documents.readArtifact(projectId,ref)).toString().length;if(!covered(state.fileRanges.filter(r=>r.ref===ref),0,length))throw new TypeError('提交前必须读完本单元正文：'+ref)}
-      let value=action==='review'?validateReview(args.output):parseCandidate(stage,unit,args.output,action,context.contract)
+      let value=action==='review'?validateReview(output):parseCandidate(stage,unit,output,action,context.contract)
       if(action==='review'){
         const candidate=JSON.parse(candidateText),haystack=JSON.stringify(candidate)
         const provided=context.scriptInput?JSON.stringify(Object.fromEntries(Object.entries(context.scriptInput).filter(([key])=>!['current_script','current_shots','rules','review_feedback','scope','operation'].includes(key)))):JSON.stringify(unit.material)
@@ -137,6 +147,7 @@ export function createAgentTools({ctx,projects,unit,unitRef,snapshot,snapshotRef
       accepted=value;return {accepted:true}
     })
   }
+  if(flat)registry[submit].required=context.contract.required||Object.keys(context.contract.properties)
   // 固定输入已含全部资料：只保留提交工具，以及有适用长期记忆时的记忆检索与读取。
   if(stage==='script_adaptation'||context.sourceIncluded&&!longMemory.entries.length){
     delete registry.search_memory
@@ -154,8 +165,11 @@ export function createAgentTools({ctx,projects,unit,unitRef,snapshot,snapshotRef
       let result
       const before=structuredClone(state),beforeRefs=new Set(readableRefs)
       try{
-        const args=JSON.parse(call.function.arguments||'{}')
+        let args
+        try{args=JSON.parse(call.function.arguments||'{}')}catch(cause){throw new TypeError(malformedArguments(call.function.arguments,cause))}
         if(!args||Array.isArray(args)||typeof args!=='object')throw new TypeError('工具参数无效')
+        // 模型通道无法解析工具参数时会原样转交：说明是格式问题，而不是让后面的内容校验报出无关错误。
+        if(args.__unparsedToolInput){const {raw='',len}=args.__unparsedToolInput;let cause=null;if(!len||raw.length>=len)try{JSON.parse(raw)}catch(error){cause=error};throw new TypeError(malformedArguments(raw,cause))}
         const entry=registry[call.function.name]
         if(!entry)throw new TypeError('未知工具：'+call.function.name)
         result=await entry.execute(args,assistant.tool_calls)

@@ -108,7 +108,48 @@ test('图片模型不支持参考图时忽略参考照常生成；支持时带�
  f.models.read=async()=>{const config=await read();return {...config,image:{...config.image,model:'krea2 turbo V2.5'}}}
  await f.run('asset_preparation',{target_id:look.id});assert.equal(calls[1].references.length,0);assert.doesNotMatch(calls[1].prompt,/参考图/)
  f.models.read=async()=>{const config=await read();return {...config,image:{...config.image,model:'gpt-image'}}}
- await f.run('asset_preparation',{target_id:look.id,regenerate:true});assert.equal(calls[2].references.length,1);assert.match(calls[2].prompt,/参照第1张参考图中人物「张飞」的样子/)
+ await f.run('asset_preparation',{target_id:look.id,regenerate:true});assert.equal(calls[2].references.length,1);assert.match(calls[2].prompt,/第1张参考图是这个素材现有的图片：参照它重新生成/,'已有造型图时以原图为参考')
+ await f.edit({kind:'image_remove',stage:'asset_preparation',target_id:look.id,image_id:(await f.project()).asset_library.character_looks[0].image_ids[0]});await f.edit({kind:'image_remove',stage:'asset_preparation',target_id:look.id,image_id:(await f.project()).asset_library.character_looks[0].image_ids[0]})
+ await f.run('asset_preparation',{target_id:look.id});assert.equal(calls[3].references.length,1);assert.match(calls[3].prompt,/参照第1张参考图中人物「张飞」的样子/,'没有造型图时以基础图为参考')
  f.models.read=async()=>{const config=await read();return {...config,image:{...config.image,model:'grok-image'}}}
- await f.run('asset_preparation',{target_id:look.id,regenerate:true});assert.equal(calls[3].references.length,1)
+ await f.run('asset_preparation',{target_id:look.id,regenerate:true});assert.equal(calls[4].references.length,1)
+})
+
+test('图片要求写入提示词；已有图片时原图作第1张参考图，人工参考图随后；不支持参考图的模型只带文字',async t=>{
+ const f=await fixture(t);for(const stage of ['source_analysis','script_adaptation','shot_design'])await f.run(stage)
+ let p=await f.project();const person=p.asset_library.characters[0],original=f.models.generateImage.bind(f.models),read=f.models.read.bind(f.models),calls=[]
+ f.models.generateImage=async input=>{calls.push(input);return original(input)}
+ f.models.read=async()=>{const config=await read();return {...config,image:{...config.image,model:'grok-image'}}}
+ await f.run('asset_preparation',{target_id:person.id,image_requirement:' 表情更严肃 '})
+ assert.match(calls[0].prompt,/图片要求：表情更严肃/);assert.equal(calls[0].references.length,0,'没有图片时不带原图');assert.doesNotMatch(calls[0].prompt,/现有的图片/)
+ await f.run('asset_preparation',{target_id:person.id,regenerate:true,image_requirement:'换成侧身站立'})
+ assert.equal(calls[1].references.length,1);assert.match(calls[1].prompt,/第1张参考图是这个素材现有的图片：在它的基础上按图片要求修改/);assert.match(calls[1].prompt,/图片要求：换成侧身站立/)
+ await f.run('asset_preparation',{target_id:person.id,regenerate:true});assert.equal(calls[2].references.length,1);assert.match(calls[2].prompt,/现有的图片：参照它重新生成这个素材/,'没有图片要求的重新生成也以原图为参考')
+ for(const imageId of (await f.project()).asset_library.characters[0].image_ids)await f.edit({kind:'image_remove',stage:'asset_preparation',target_id:person.id,image_id:imageId})
+ const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+ await f.edit({kind:'reference_import',stage:'asset_preparation',target_id:person.id,base64:png});p=await f.project();assert.equal(p.asset_references.length,1);assert.equal(p.asset_references[0].asset_id,person.id)
+ assert.equal(p.asset_library.characters[0].image_ids.includes(p.asset_references[0].image_id),false,'参考图不算作候选图')
+ await f.run('asset_preparation',{target_id:person.id});assert.equal(calls[3].references.length,1);assert.match(calls[3].prompt,/第1张参考图是人工提供的参考/,'没有图时以人工参考图为参考')
+ const library=(await f.project()).asset_library.characters[0].image_ids[0];await f.edit({kind:'reference_import',stage:'asset_preparation',target_id:person.id,image_id:library});assert.equal((await f.project()).asset_references[0].image_id,library,'参考图可从素材库选')
+ f.models.read=async()=>{const config=await read();return {...config,image:{...config.image,model:'krea2 turbo V2.5'}}}
+ await f.run('asset_preparation',{target_id:person.id,regenerate:true,image_requirement:'加一顶斗笠'});assert.equal(calls[4].references.length,0);assert.match(calls[4].prompt,/图片要求：加一顶斗笠/);assert.doesNotMatch(calls[4].prompt,/参考图/)
+ await f.edit({kind:'reference_remove',stage:'asset_preparation',target_id:person.id});assert.equal((await f.project()).asset_references.length,0)
+ await assert.rejects(f.edit({kind:'reference_remove',stage:'asset_preparation',target_id:person.id}),/没有参考图/)
+})
+
+test('准备阶段的原始资料：出图对象、文字定义、图片要求、将使用的参考图与缺少的资料，和执行时的参考图规则一致',async()=>{
+ const {unitMaterials,referencePlan}=await import('../src/node_box/asset_preparation/runtime/executor.js')
+ const item=(id,name,image_ids=[],selected_image_id=null)=>({id,name,description:name+'的描述',image_ids,selected_image_id})
+ const project={asset_references:[{asset_id:'person',image_id:'img_manual'}],asset_library:{scenes:[],props:[],
+  characters:[{...item('person','武大郎'),voice_profile:{description:'',reference_audio_ref:null,revision:0}}],clothing:[{...item('cloth','炊饼小贩装'),group_key:''}],
+  character_looks:[{...item('look','武大郎·炊饼小贩'),character_id:'person',clothing_ids:['cloth'],prop_ids:[],hair_and_makeup:'束发'}]}}
+ const fresh=unitMaterials(project,{target_id:'look',requirement:'',base_image_id:null},'grok-image')
+ assert.deepEqual(fresh.target,{type:'人物造型',name:'武大郎·炊饼小贩'});assert.match(fresh.definition,/武大郎/);assert.equal(fresh.image_requirement,'（未填写）')
+ assert.deepEqual(fresh.reference_images,[{purpose:'人工参考图',image_id:'img_manual'}]);assert.deepEqual(fresh.missing,['服装「炊饼小贩装」还没有可用的图片','人物「武大郎」还没有基础图，改用人工参考图']);assert.equal(fresh.supports_reference_images,true)
+ project.asset_library.character_looks[0].image_ids=['img_old'];project.asset_library.clothing[0].image_ids=['img_cloth']
+ const again=unitMaterials(project,{target_id:'look',requirement:'换成侧身',base_image_id:'img_old'},'grok-image')
+ assert.deepEqual(again.reference_images,[{purpose:'原图（在它的基础上生成）',image_id:'img_old'},{purpose:'服装「炊饼小贩装」的图',image_id:'img_cloth'}]);assert.deepEqual(again.missing,[]);assert.equal(again.image_requirement,'换成侧身')
+ const look=project.asset_library.character_looks[0],related={character:project.asset_library.characters[0],clothing:project.asset_library.clothing,props:[]}
+ assert.deepEqual(referencePlan(project,'character_looks',look,related,{base_image_id:'img_old'},'grok-image').referenceRows.map(row=>row.image_id),again.reference_images.map(row=>row.image_id))
+ const plain=unitMaterials(project,{target_id:'look',requirement:'',base_image_id:'img_old'},'other-model');assert.deepEqual(plain.reference_images,[]);assert.deepEqual(plain.missing,['图片模型 other-model 不支持参考图，本次只按文字生成'])
 })

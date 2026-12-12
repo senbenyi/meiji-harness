@@ -15,7 +15,7 @@ import {sourceChapters,sourcePages,assertCoverage} from '../../src/shared/text/s
 import {arrangeClips} from '../../src/node_box/clip_arrangement/runtime/pipeline.js'
 export const call=(name,args={})=>({id:'call_'+randomUUID(),type:'function',function:{name,arguments:JSON.stringify(args)}})
 export const reply=calls=>({role:'assistant',content:null,tool_calls:calls})
-export async function fixture(t,{script='第一章 营帐\n张飞走进营帐。\n第二章 对峙\n张飞说：“来战！”',author,previewHtml}={}){
+export async function fixture(t,{script='第一集 营帐\n张飞走进营帐。\n第二集 对峙\n张飞说：“来战！”',author,previewHtml}={}){
  const root=await mkdtemp(join(tmpdir(),'drama-complete-')),records=createRecordService(root)
  let service,projects,production,origin;const calls=[],requests=[]
  const image=join(root,'fixture.png'),video=join(root,'fixture.mp4')
@@ -45,8 +45,8 @@ export async function fixture(t,{script='第一章 营帐\n张飞走进营帐。
  const edit=async command=>projects.edit(command,{...context,requestId:randomUUID()})
  return {root,projects,production,models,created,context,project,run,edit,calls,requests,png,mp4,api:`http://127.0.0.1:${api.address().port}/api/drama`}
 }
-/** 剧本整稿生成提交chapters，整稿修改提交chapter_updates；测试用它取到提交里的章对象。 */
-export const submittedChapters=output=>output.chapters||output.chapter_updates.map(row=>row.chapter)
+/** 剧本整稿生成提交episodes，整稿修改提交episode_updates；测试用它取到提交里的集对象。 */
+export const submittedEpisodes=output=>output.episodes||output.episode_updates.map(row=>row.episode)
 export async function defaultAuthor(body,{projects,calls}){
  const catalog=JSON.parse(body.messages[1].content),{stage,action,unit}=catalog;calls.push({stage,action,unit:unit.id,messages:body.messages,tools:(body.tools||[]).map(tool=>tool.function.name)})
  const previous=body.messages.flatMap(m=>m.tool_calls||[])
@@ -62,19 +62,19 @@ export async function defaultAuthor(body,{projects,calls}){
  const missed=body.messages.filter(m=>m.role==='tool'&&JSON.parse(m.content).error?.includes('读取预算')).map(m=>previous.find(c=>c.id===m.tool_call_id)).filter(c=>!body.messages.some(m=>m.role==='tool'&&previous.find(x=>x.id===m.tool_call_id)?.function.arguments===c.function.arguments&&previous.find(x=>x.id===m.tool_call_id)?.function.name===c.function.name&&!JSON.parse(m.content).error));if(missed.length)return reply(missed.map(c=>call(c.function.name,JSON.parse(c.function.arguments))))
  if(action==='review')return reply([call('submit_review',{output:{status:'passed',issues:[],suggestions:[]}})])
  if(stage==='shot_design'&&action==='revise')return reply([call('submit_candidate',{output:{assets:{characters:[],clothing:[],props:[],scenes:[],character_looks:[]},shot_updates:[],shot_additions:[],shot_removals:[],shot_order:[]}})])
- const p=['script_adaptation','shot_design'].includes(stage)?catalog.input:JSON.parse((await projects.documents.readArtifact(catalog.project_id,catalog.materials.snapshot_ref)).toString())
+ const p=['script_adaptation','shot_design'].includes(stage)||catalog.input?catalog.input:JSON.parse((await projects.documents.readArtifact(catalog.project_id,catalog.materials.snapshot_ref)).toString())
  let output
  if(stage==='script_adaptation'){
-  const chapter={title:'营帐',scenes:[{location:'营帐',time:'日',interior_exterior:'内景',body:'张飞走进营帐，直视对方，说：“来战！”\n对方握紧兵器，张飞停步。\n（完）'}]}
-  output=unit.chapter_id?chapter:action==='revise'?{title:'营帐对峙',chapter_updates:[{chapter_number:1,chapter}],chapter_additions:[],chapter_removals:[],chapter_order:[]}:{title:'营帐对峙',chapters:[chapter]}
+  const episode={title:'营帐',scenes:[{location:'营帐',time:'日',interior_exterior:'内景',estimated_seconds:60,body:'张飞走进营帐，直视对方，说：“来战！”\n对方握紧兵器，张飞停步。\n（完）'}]}
+  output=unit.episode_id?episode:action==='revise'?{title:'营帐对峙',episode_updates:[{episode_number:1,episode}],episode_additions:[],episode_removals:[],episode_order:[]}:{title:'营帐对峙',episodes:[episode]}
  }
  if(stage==='asset_design')output={assets:{characters:[{name:'张飞',description:'魁梧勇猛',voice_description:'低沉浑厚的成熟男声'}],clothing:[],props:[],scenes:[{name:'营帐',description:'营帐内部',layout:'',entrances:'',landmarks:''}]}}
  if(stage==='shot_design'){
   const character=p.assets.characters.find(c=>c.name==='张飞'),scene=p.assets.scenes.find(s=>s.name==='营帐')
-  output={assets:{characters:[],clothing:[{name:'战袍',description:'深色战袍',group:''}],props:[],scenes:[],character_looks:[{name:'张飞战袍定妆',description:'张飞穿深色战袍',character:character.name,clothing:['战袍'],props:[],hair_and_makeup:'束发'}]},shots:[{scene:scene.name,characters:[{name:character.name,look:'张飞战袍定妆',opening_state:'帐中站立'}],props:[],beats:[{duration_seconds:4,action:'张飞直视对方',camera:'固定中景',scene_changes:'',effects:'',dialogues:[{speaker:character.name,text:'来战！',delivery:{emotion:'愤怒',volume:'高',pace:'短促',breath:'有力'}}],soundscape:'营帐内轻微风声',music:''}]}]}
+  output={assets:{characters:[],clothing:[{name:'战袍',description:'深色战袍',group:''}],props:[],scenes:[],character_looks:[{name:'张飞战袍定妆',description:'张飞穿深色战袍',character:character.name,clothing:['战袍'],props:[],hair_and_makeup:'束发'}]},shots:[{scene:scene.name,area:'',background:'',lighting:'',camera_side:'',extras:'',characters:[{name:character.name,look:'张飞战袍定妆',presence:'on_screen',position:'',facing:'',opening_state:'帐中站立',ending_state:''}],props:[],beats:[{duration_seconds:4,action:'张飞直视对方',shot_size:'',camera:'固定中景',camera_movement:'',composition:'',scene_changes:'',effects:'',dialogues:[{speaker:character.name,text:'来战！',delivery:{emotion:'愤怒',volume:'高',pace:'短促',breath:'有力'}}],soundscape:'营帐内轻微风声',music:''}]}]}
  }
  if(stage==='shot_design')output.shots.push(structuredClone(output.shots[0]))
- if(stage==='video_prompt')output={prompt:mockPrompt(promptContext(p,p.clip_arrangement.clips.find(c=>c.id===unit.clip_id)))}
+ if(stage==='video_prompt')output=catalog.input?{prompts:catalog.input.clips.map(clip=>({clip_number:clip.clip_number,prompt:mockClipPrompt(clip)}))}:{prompt:mockPrompt(promptContext(p,p.clip_arrangement.clips.find(c=>c.id===unit.clip_id)))}
  return reply([call('submit_candidate',{output})])
 }
 
@@ -83,4 +83,12 @@ export function mockPrompt(unit){
  const sound={overall_soundscape:'Quiet wind against canvas.',non_diegetic_music:'N/A'}
  if(unit.mode!=='reference')return {integrated_multimodal_description:body,...sound}
  return {subject_definitions:[...m.subjects.map(subject=>`${subject.label} is the visual subject shown in ${subject.pictures.join(' and ')}.`),...m.audio.map(audio=>`${audio.label} provides the voice for ${audio.subject||'the warrior'} ${audio.speaker}.`)].join('\n'),summary:`[reference generation${m.audio.length?' + audio reference':''}] A warrior challenges his opponent.`,retention_analysis:[...m.subjects.map(subject=>`${subject.label} (appears in [Shot 1]): fully_preserved - appearance and setting.`),...m.audio.map(audio=>`${audio.label}: reference - vocal identity.`)].join('\n'),detailed_description:body,...sound}
+}
+
+/** 按整集固定输入中的一个分片写出符合H3结构的提示词。 */
+export function mockClipPrompt(clip){
+ const body='Cinematic natural light.\n[Shot 1] A warrior stands in the tent. '+clip.dialogue_bindings.map(row=>`${row.subject?row.subject+' ':''}${row.speaker} says in a deep, forceful voice: ${row.dialogue}`).join(' ')
+ const sound={overall_soundscape:'Quiet wind against canvas.',non_diegetic_music:'N/A'}
+ if(clip.mode!=='reference')return {integrated_multimodal_description:body,...sound}
+ return {subject_definitions:[...clip.subjects.map(subject=>`${subject.label} is the visual subject shown in ${subject.pictures.join(' and ')}.`),...clip.audio.map(audio=>`${audio.label} provides the voice for ${audio.subject||'the warrior'} ${audio.speaker}.`)].join('\n'),summary:`[reference generation${clip.audio.length?' + audio reference':''}] A warrior challenges his opponent.`,retention_analysis:[...clip.subjects.map(subject=>`${subject.label} (appears in [Shot 1]): fully_preserved - appearance and setting.`),...clip.audio.map(audio=>`${audio.label}: reference - vocal identity.`)].join('\n'),detailed_description:body,...sound}
 }
