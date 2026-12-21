@@ -108,10 +108,14 @@ export class ProjectWorkspaceService extends EventEmitter {
     }
   }
   activeExecution(projectId) {
+    return this.activeExecutions(projectId)[0];
+  }
+  /** 该短剧所有未结束任务组里的任务，按入队顺序；第一个属于正在执行的组。 */
+  activeExecutions(projectId) {
     return this.records.tasks
       .activeGroups(this.records.scope)
       .flatMap((row) => row.tasks.map((task) => ({ task, group: row.group })))
-      .find(({ task }) => task.metadata.project_id === projectId);
+      .filter(({ task }) => task.metadata.project_id === projectId);
   }
   sessionInProject(sessionId, projectId) {
     return (

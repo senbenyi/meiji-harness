@@ -9,7 +9,7 @@ const content=()=>({scene:'家中',area:'',background:'',lighting:'',camera_side
 const asset=(id,name)=>({id,name,description:'描述',image_ids:[],selected_image_id:null})
 function project(){return {script_adaptation:{data:{title:'完整剧本',episodes:[{id:'episode_one',title:'开场',scenes:[{scene_number:1,location:'营帐',time:'日',interior_exterior:'内景',estimated_seconds:60,body:'artifacts/script.txt'}]}]},state:{product_revision:1}},asset_library:{
  characters:[{...asset('long_character_1','武松／林峥'),voice_profile:{description:'低沉',revision:1,reference_audio_ref:null}},{...asset('correct_yunge_uuid','郓哥'),voice_profile:{description:'清亮',revision:1,reference_audio_ref:null}}],
- clothing:[],props:[asset('basket','竹筐')],scenes:[{...asset('home','家中'),layout:'',entrances:'',landmarks:''}],character_looks:[{...asset('home_look','家常'),character_id:'long_character_1',clothing_ids:[],prop_ids:[],hair_and_makeup:'束发'}]},shot_design:{shots:[]},asset_requirements:{items:[]}}}
+ clothing:[],props:[asset('basket','竹筐')],scenes:[{...asset('home','家中'),layout:'',entrances:'',landmarks:''}],character_looks:[{...asset('home_look','家常'),character_id:'long_character_1',prop_ids:[],costume:''}]},shot_design:{shots:[]},asset_requirements:{items:[]}}}
 
 test('模型Schema没有ID字段，名称编译为正确人物、造型、持物者和对白引用',()=>{
  const p=project(),raw={assets:empty(),shots:[content()]},before=structuredClone(raw)
@@ -55,14 +55,14 @@ test('分镜引用资产设定的人物和场景，新服装、道具和造型�
  p.asset_library.scenes.push({...asset('teahouse','茶坊后房'),layout:'桌在中间',entrances:'门在左侧',landmarks:'木窗'})
  raw.assets.clothing=[{name:'褐色外衣',description:'旧布外衣',group:''}]
  raw.assets.props=[{name:'茶壶',description:'粗陶茶壶'}]
- raw.assets.character_looks=[{name:'王婆茶坊装',description:'穿褐色衣服持茶壶',character:'王婆',clothing:['褐色外衣'],props:['茶壶'],hair_and_makeup:'挽发'}]
+ raw.assets.character_looks=[{name:'王婆茶坊装',description:'穿褐色衣服持茶壶',character:'王婆',props:['茶壶'],costume:''}]
  raw.shots[0].scene='茶坊后房';raw.shots[0].characters=[{name:'王婆',look:'王婆茶坊装',presence:'on_screen',position:'',facing:'',opening_state:'持茶壶',ending_state:''}]
  raw.shots[0].props=[{name:'茶壶',holder:'王婆',opening_state:'手持'}];raw.shots[0].beats[0].dialogues[0].speaker='王婆'
  const result=compileCandidate({segment_id:'segment'},p,raw,{action:'generate'})
  const character=p.asset_library.characters.find(row=>row.name==='王婆'),look=result.assets.character_looks[0]
  assert.deepEqual(result.assets.characters,[]);assert.deepEqual(result.assets.scenes,[])
  assert.equal(look.character_id,character.id);assert.equal(result.shots[0].scene_id,'teahouse')
- assert.deepEqual(look.clothing_ids,[result.assets.clothing[0].id]);assert.deepEqual(look.prop_ids,[result.assets.props[0].id])
+ assert.deepEqual(look.prop_ids,[result.assets.props[0].id])
  assert.equal(result.shots[0].props[0].holder_character_id,character.id)
  assert.equal('requirements' in result,false)
  assert.equal(p.asset_library.characters.length,3)

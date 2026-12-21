@@ -21,7 +21,7 @@ export function assetView(library,selection=library){
   if(kind==='characters')return {...base,voice_description:row.voice_profile.description}
   if(kind==='clothing')return {...base,group:row.group_key}
   if(kind==='scenes')return {...base,layout:row.layout,entrances:row.entrances,landmarks:row.landmarks}
-  if(kind==='character_looks')return {...base,character:named(library.characters,row.character_id),clothing:row.clothing_ids.map(id=>named(library.clothing,id)),props:row.prop_ids.map(id=>named(library.props,id)),hair_and_makeup:row.hair_and_makeup}
+  if(kind==='character_looks')return {...base,character:named(library.characters,row.character_id),costume:row.costume,props:row.prop_ids.map(id=>named(library.props,id))}
   return base
  })]))
 }
@@ -52,7 +52,7 @@ export function compileAssets(project,definitions){
     voice_profile:{description:row.voice_description,reference_audio_ref:old?.voice_profile.reference_audio_ref||null,revision:old?.voice_profile.revision||0}}
    if(kind==='clothing')asset={...base,group_key:row.group}
    if(kind==='scenes')asset={...base,layout:row.layout,entrances:row.entrances,landmarks:row.landmarks}
-   if(kind==='character_looks')asset={...base,character_id:owner.id,clothing_ids:row.clothing.map(name=>find(library.clothing,name,'clothing').id),prop_ids:row.props.map(name=>find(library.props,name,'props').id),hair_and_makeup:row.hair_and_makeup}
+   if(kind==='character_looks')asset={...base,character_id:owner.id,costume:row.costume,prop_ids:row.props.map(name=>find(library.props,name,'props').id)}
    if(changed[kind].some(item=>item.id===asset.id))throw new TypeError(`${labels[kind]}重复定义同一资产：${row.name}`)
    library[kind]=upsert(library[kind],[asset]);changed[kind].push(asset)
   }

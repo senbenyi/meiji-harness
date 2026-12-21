@@ -109,7 +109,8 @@ export function createProjectHttpHandler(tool, { authorize, models = createModel
         res.setHeader('X-Drama-Event-Cursor', String(cursor))
         if (tool.applyMainAgent && /^session-[a-f0-9-]{36}$/i.test(sessionId)) await tool.applyMainAgent(sessionId)
         const snapshot = await tool.snapshot(sessionId)
-        return json(res,200,{...snapshot,active_execution:snapshot.project?tool.activeExecution(snapshot.project.basic_info.id):null})
+        const actives=snapshot.project&&tool.activeExecutions?tool.activeExecutions(snapshot.project.basic_info.id):[]
+        return json(res,200,{...snapshot,active_execution:snapshot.project?tool.activeExecution(snapshot.project.basic_info.id):null,active_executions:actives})
       }
       if (url.pathname === '/api/drama/project' && req.method === 'DELETE') {
         if (req.headers['x-drama-request'] !== '1') return json(res, 403, { message: '缺少面板请求标识' })

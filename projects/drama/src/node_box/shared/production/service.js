@@ -14,12 +14,35 @@ import {defaultRuleBook,freezeRuleSet,frozenRules,textStages} from '../agent/rul
 import {freezeTaskBasis} from '../agent/task_basis.js'
 import {requestIdentity} from '../../../drama_runtime/request-identity.js'
 const terminal=status=>!['queued','running'].includes(status)
+const queueableStages=['asset_preparation','video_render']
 export class ProductionService {
   constructor({projects,models,textClient=modelClient,mediaClient=modelClient,images=new ImageStore(projects.root),textBudget={}}){
     Object.assign(this,{projects,models,textClient,mediaClient,images,textBudget});this.executors=createProductionExecutors(this);this.pending=new Map();projects.production=this;projects.documents.validateImages=document=>images.validate(document)
     this.memoryMaintenance=new MemoryMaintenance({projects,models,client:textClient})
-    projects.records.tasks.recover(projects.records.scope)
+    // 服务重启：恢复前记下被中断的生产任务；图片/视频任务随后自动续接，文本任务保持“执行中断”。
+    const interrupted=this.recoverInterrupted()
     this.ready=this.recoverProjections()
+    this.resumed=this.ready.then(()=>this.resumeInterrupted(interrupted))
+  }
+  /** 找出每个短剧最后一个生产任务中被中断的：进程崩溃留下的执行中任务，或正常关停时被任务管理器取消的任务。随后把执行中任务标为中断。 */
+  recoverInterrupted(){
+    const {records}=this.projects,latest=new Map()
+    for(const task of records.tasks.store.read(records.scope,{steps:false}).tasks){if(!task.metadata?.production)continue;const previous=latest.get(task.metadata.project_id);if(!previous||task.queue_order>previous.queue_order)latest.set(task.metadata.project_id,task)}
+    const interrupted=[...latest.values()].filter(task=>task.task_status==='running'||task.task_status==='cancelled'&&task.end_reason==='任务管理器关闭')
+    records.tasks.recover(records.scope)
+    return interrupted
+  }
+  /** 每个短剧只续接最后一个被中断的任务，且仅限图片/视频：沿用原清单和请求号，远端按同一请求号领取结果，不重新提交。 */
+  async resumeInterrupted(tasks){
+    const latest=new Map(),results=[]
+    for(const task of tasks){const previous=latest.get(task.metadata.project_id);if(!previous||task.queue_order>previous.queue_order)latest.set(task.metadata.project_id,task)}
+    for(const task of latest.values()){
+      if(!queueableStages.includes(task.node_type))continue
+      const {resume_of:_resume,instruction:_instruction,...options}=task.metadata.options||{}
+      try{results.push(await this.run(task.node_type,{...options,resume_of:task.group_id,instruction:task.metadata.instruction},{sessionId:task.metadata.session_id,projectId:task.metadata.project_id,requestId:`auto-resume:${task.group_id}`,source:task.source||'ui'}))}
+      catch(error){console.warn(`[drama] 自动续接中断任务失败 ${task.group_id}: ${error.message}`)}
+    }
+    return results
   }
   async recoverProjections(){
     const tasks=this.projects.records.tasks.store.read(this.projects.records.scope).tasks.filter(task=>task.metadata?.production&&nodeBoxes[task.node_type]&&terminal(task.task_status)),latest=new Map()
@@ -56,7 +79,8 @@ export class ProductionService {
     await projects.writes.run(async()=>{
       const project=await projects.context(sessionId,projectId),id=project.basic_info.id,existing=projects.records.tasks.detail(projects.records.scope,groupId)
       if(existing){if(existing.tasks[0].metadata.project_id!==id||existing.tasks[0].node_type!==stage||JSON.stringify(existing.tasks[0].metadata.options)!==JSON.stringify(options))throw new TypeError('同一请求ID不能改变制作任务');return}
-      if(projects.activeExecution(id))throw Object.assign(new Error('短剧已有执行任务'),{code:'PROJECT_ACTIVE'})
+      // 图片/视频任务执行中时，同阶段的新任务排在其后（同一scope串行执行，轮到时再按当时缺少的内容生成）；其他情况仍只允许一个任务。
+      {const busy=projects.activeExecutions?projects.activeExecutions(id):[projects.activeExecution(id)].filter(Boolean);if(busy.length&&!(queueableStages.includes(stage)&&busy.every(row=>row.task.node_type===stage)))throw Object.assign(new Error('短剧已有执行任务'),{code:'PROJECT_ACTIVE'})}
       // 上一步已过期时不能以它为输入：指定集只看该集，指定分片看它所在的集，否则看全部集。
       {const unit=options.unit_id&&options.unit_id!=='script'?options.unit_id:null,clip=unit&&project.clip_arrangement.clips.find(row=>row.id===unit);assertUpstreamFresh(project,stage,clip?clipEpisodeId(project,clip):unit)}
       let instruction=stage==='script_adaptation'&&source==='conversation'?(options.instruction||''):options.instruction??projectNodeStates(project)[stage].opinion

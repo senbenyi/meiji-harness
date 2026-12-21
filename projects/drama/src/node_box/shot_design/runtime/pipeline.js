@@ -67,13 +67,13 @@ export async function prepareText(projects,project,input){
 export async function currentCandidate(projects,projectId,unit,project){
  const shots=project.shot_design.shots.filter(shot=>shot.episode_id===unit.episode_id).sort((a,b)=>a.sequence-b.sequence).map((shot,index)=>({...shot,sequence:index+1}));if(!shots.length)throw new TypeError('本集尚无可修改分镜')
  const ids=new Set(shots.flatMap(s=>[s.scene_id,...s.characters.flatMap(c=>[c.character_id,c.look_id]),...s.props.map(p=>p.prop_id)]).filter(Boolean))
- for(const look of project.asset_library.character_looks.filter(l=>ids.has(l.id)))for(const id of [look.character_id,...look.clothing_ids,...look.prop_ids])ids.add(id)
+ for(const look of project.asset_library.character_looks.filter(l=>ids.has(l.id)))for(const id of [look.character_id,...look.prop_ids])ids.add(id)
  return {assets:Object.fromEntries(Object.entries(project.asset_library).map(([kind,rows])=>[kind,rows.filter(row=>ids.has(row.id))])),shots}
 }
 /** 资产设定当前收录的资产：不含暂留的旧资产及指向它们的造型。 */
 export function currentAssets(project){
  const retained=new Set(project.asset_retention.ids)
- return Object.fromEntries(Object.entries(project.asset_library).map(([kind,rows])=>[kind,rows.filter(row=>!retained.has(row.id)&&!(kind==='character_looks'&&[row.character_id,...row.clothing_ids,...row.prop_ids].some(id=>retained.has(id))))]))
+ return Object.fromEntries(Object.entries(project.asset_library).map(([kind,rows])=>[kind,rows.filter(row=>!retained.has(row.id)&&!(kind==='character_looks'&&[row.character_id,...row.prop_ids].some(id=>retained.has(id))))]))
 }
 /** 开始时冻结完整剧本正文与资产设定，生成、审核和修订共用同一份资料。 */
 export async function prepareUnit(ctx,project,unit){

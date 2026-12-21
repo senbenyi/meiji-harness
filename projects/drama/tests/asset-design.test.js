@@ -6,6 +6,7 @@ import {outputContract,parseCandidate} from '../src/node_box/shared/agent/contra
 import {createProjectDocument,assertProjectDocument} from '../src/drama_runtime/drama_document.js'
 import {projectStages} from '../src/shared/production/production_stages.js'
 import {fixture} from './helpers/production-fixture.js'
+import {assetDefinition,relatedAssets} from '../src/node_box/asset_preparation/ui/asset-definition.js'
 
 const shotMaterial=p=>shotAssets(p),currentAssets=p=>({assets:Object.fromEntries(['props'].map(kind=>[kind,p.asset_library[kind].filter(row=>!p.asset_retention.ids.includes(row.id))]))})
 const asset=(id,name)=>({id,name,description:'描述',image_ids:[],selected_image_id:null})
@@ -18,18 +19,18 @@ function project(){
  p.asset_library.props=[asset('basket','竹筐')]
  return p
 }
-const definitions=()=>({characters:[{name:'武松',description:'高大威猛',voice_description:'低沉有力'},{name:'潘金莲',description:'容貌秀丽',voice_description:'柔和'}],clothing:[{name:'皂布衫',description:'黑色粗布短衫',group:'武松'}],props:[],scenes:[{name:'武家堂屋',description:'简朴堂屋',layout:'方桌居中',entrances:'正门',landmarks:'神龛'},{name:'紫石街',description:'青石街道',layout:'街道狭长',entrances:'两端街口',landmarks:'茶坊招牌'}]})
+const definitions=()=>({characters:[{name:'武松',description:'高大威猛',voice_description:'低沉有力'},{name:'潘金莲',description:'容貌秀丽',voice_description:'柔和'}],clothing:[{name:'皂布衫',description:'黑色粗布短衫',group:'武松'}],props:[],scenes:[{name:'武家堂屋',description:'简朴堂屋',layout:'方桌居中',entrances:'正门',landmarks:'神龛'},{name:'紫石街',description:'青石街道',layout:'街道狭长',entrances:'两端街口',landmarks:'茶坊招牌'}],character_looks:[{name:'武松常服',description:'行走江湖的装束',character:'武松',props:[],costume:'黑色粗布短打，腰系布带'}]})
 
-test('资产设定节点位于剧本改编与文字分镜之间，模型契约只含四类基础资产且无程序字段',()=>{
+test('资产设定节点位于剧本改编与文字分镜之间，模型契约含四类基础资产与人物造型且无程序字段',()=>{
  const ids=projectStages.map(stage=>stage.id)
  assert.equal(ids.indexOf('asset_design'),ids.indexOf('script_adaptation')+1);assert.equal(ids.indexOf('shot_design'),ids.indexOf('asset_design')+1)
  for(const action of ['generate','revise']){
   const schema=outputContract('asset_design',{},action)
-  assert.deepEqual(Object.keys(schema.properties),['assets']);assert.deepEqual(Object.keys(schema.properties.assets.properties),['characters','clothing','props','scenes'])
+  assert.deepEqual(Object.keys(schema.properties),['assets']);assert.deepEqual(Object.keys(schema.properties.assets.properties),['characters','clothing','props','scenes','character_looks'])
   const check=value=>{if(!value||typeof value!=='object')return;for(const [key,item]of Object.entries(value)){assert.ok(key!=='id'&&!/_(id|ids|ref)$/.test(key),key);check(item)}};check(schema)
  }
  parseCandidate('asset_design',{},{assets:definitions()})
- assert.throws(()=>parseCandidate('asset_design',{},{assets:{...definitions(),character_looks:[]}}),/不允许字段/)
+ assert.throws(()=>parseCandidate('asset_design',{},{assets:{...definitions(),character_looks:[{...definitions().character_looks[0],image_ids:[]}]}}),/不允许字段/)
 })
 
 test('剧本场次地点按地点和内外景去重，保留时间与出现场次',()=>{
@@ -38,7 +39,7 @@ test('剧本场次地点按地点和内外景去重，保留时间与出现场�
  assert.deepEqual(rows[0].scenes,['第1集第1场','第1集第2场'])
 })
 
-test('同名资产保留ID、图片与声线，新增分配ID，未列出且未引用的资产移除，造型不受影响',()=>{
+test('同名资产保留ID、图片与声线，新增分配ID，未列出且未引用的资产移除，人物造型按名称绑定所属人物和服装',()=>{
  const p=project(),compiled=compileCandidate({},p,{assets:definitions()})
  const wusong=compiled.assets.characters.find(row=>row.name==='武松／武二郎')
  assert.equal(wusong.id,'wusong');assert.deepEqual(wusong.image_ids,['img_ws']);assert.equal(wusong.selected_image_id,'img_ws')
@@ -48,16 +49,23 @@ test('同名资产保留ID、图片与声线，新增分配ID，未列出且未�
  assert.deepEqual(next.asset_library.props,[],'未列出且未引用的竹筐被移除')
  assert.deepEqual(next.asset_library.scenes[0].image_ids,['img_hall'])
  assert.deepEqual(candidateView(next,compiled).assets.characters.map(row=>row.name),['武松／武二郎','潘金莲'])
- assert.equal(candidateView(next,compiled).assets.character_looks,undefined)
+ const look=next.asset_library.character_looks[0]
+ assert.deepEqual([look.name,look.character_id,look.description,look.costume,look.prop_ids],['武松常服','wusong','行走江湖的装束','黑色粗布短打，腰系布带',[]],'造型只含基础特征、衣服和可选道具')
+ assert.match(assetDefinition({kind:'character_looks',asset:look,related:relatedAssets(next,'character_looks',look)}),/身穿：黑色粗布短打，腰系布带/,'出图定义带出造型服装')
+ assert.deepEqual(candidateView(p,compiled).assets.character_looks,[{name:'武松常服',description:'行走江湖的装束',character:'武松／武二郎',costume:'黑色粗布短打，腰系布带',props:[]}])
+ // 重新生成时同名造型沿用原ID与图片
+ next.asset_library.character_looks[0].image_ids=['img_look'];next.asset_library.character_looks[0].selected_image_id='img_look'
+ const again=structuredClone(next);applyCandidate(again,{},compileCandidate({},next,{assets:definitions()}))
+ assert.deepEqual(again.asset_library.character_looks.map(row=>[row.id,row.image_ids,row.selected_image_id]),[[look.id,['img_look'],'img_look']])
 })
 
 test('未再收录但仍被现有分镜引用的旧资产暂时保留，无用旧造型随之删除；分镜重新保存后自动清理',()=>{
- const p=project(),look=(id,name,props)=>({...asset(id,name),character_id:'wusong',clothing_ids:[],prop_ids:props,hair_and_makeup:''})
+ const p=project(),look=(id,name,props)=>({...asset(id,name),character_id:'wusong',prop_ids:props,costume:''})
  p.asset_library.props.push(asset('cup','茶碗'),asset('stick','哨棒'))
  p.asset_library.character_looks=[look('look_used','行路装',['basket']),look('look_idle','闲置装',['cup'])]
  const shot=prop=>({sequence:1,scene_id:'hall',area:'',background:'',lighting:'',camera_side:'',extras:'',characters:[{character_id:'wusong',look_id:'look_used'}],props:prop?[{prop_id:prop,holder_character_id:null}]:[],beats:[{dialogues:[{speaker_id:'wusong'}]}]})
  p.shot_design.shots=[shot('stick')]
- const next=structuredClone(p);applyCandidate(next,{},compileCandidate({},p,{assets:definitions()}))
+ const next=structuredClone(p);applyCandidate(next,{},compileCandidate({},p,{assets:{...definitions(),character_looks:[]}}))
  assert.deepEqual(next.asset_library.props.map(row=>row.id),['basket','stick'],'被镜头或镜头所用造型引用的保留，无引用的茶碗删除')
  assert.deepEqual(next.asset_retention.ids,['basket','stick']);
  assert.equal(next.node_states.shot_design.status,'rejected');assert.match(next.node_states.shot_design.reason,/^已作废：资产设定重新生成后，1个镜头（1）引用的资产已不再收录/)
@@ -121,11 +129,18 @@ test('按集执行资产设定：已有资产保留原定义并记入本集，�
  const again=structuredClone(next);applyCandidate(again,units[0],compileCandidate(units[0],next,{assets:{characters:[],clothing:[],props:[],scenes:[output.assets.scenes[0]]}}))
  assert.deepEqual(again.episode_assets,[{episode_id:'episode_two',asset_ids:[street]}]);assert.equal(again.asset_library.scenes.length,2)
  assert.throws(()=>applyCandidate(structuredClone(next),units[0],{assets:{characters:[],clothing:[],props:[],scenes:[]}}),/本集资产不能为空/)
+ // 已有人物在本集换装：新造型追加到该人物名下，已有造型保持原定义。
+ const withLook=structuredClone(next);withLook.asset_library.character_looks=[{...asset('look_old','武松常服'),character_id:'wusong',prop_ids:[],costume:'原衣'}]
+ const lookOut={assets:{characters:[{name:'武松',description:'x',voice_description:'x'}],clothing:[],props:[],scenes:[],character_looks:[{name:'武松常服',description:'改写',character:'武松',props:[],costume:'改写'},{name:'武松囚装',description:'散发，面带风霜',character:'武松',props:[],costume:'白色囚衣'}]}}
+ const after=structuredClone(withLook);applyCandidate(after,units[0],compileCandidate(units[0],withLook,lookOut));assertProjectDocument(after)
+ assert.deepEqual(after.asset_library.character_looks.map(row=>[row.name,row.character_id,row.description,row.costume]),[['武松常服','wusong','描述','原衣'],['武松囚装','wusong','散发，面带风霜','白色囚衣']])
+ const prison=after.asset_library.character_looks[1]
+ assert.ok(after.episode_assets[0].asset_ids.includes('look_old')&&after.episode_assets[0].asset_ids.includes(prison.id),'本集用到的造型记入本集资产')
 })
 
 test('按集分镜只拿本集资产及其人物造型；没有本集记录时拿全剧资产',async()=>{
  const {prepareUnit}=await import('../src/node_box/shot_design/runtime/pipeline.js')
- const p=project();p.asset_library.character_looks=[{...asset('look_ws','武松常服'),character_id:'wusong',clothing_ids:[],prop_ids:[],hair_and_makeup:''}]
+ const p=project();p.asset_library.character_looks=[{...asset('look_ws','武松常服'),character_id:'wusong',prop_ids:[],costume:''}]
  const files=new Map(),self={projects:{documents:{readArtifact:async()=>Buffer.from('正文'),writeArtifact:async(id,body)=>{files.set('u',body);return 'u'}}}},ctx={signal:new AbortController().signal}
  const unit={id:'u1',kind:'shots',context_mode:'complete',episode_id:'episode_one'}
  let prepared=await prepareUnit.call(self,ctx,p,unit);assert.deepEqual(prepared.unit.material.assets.props.map(row=>row.name),['竹筐']);assert.equal(prepared.unit.material.script.episode_number,1)

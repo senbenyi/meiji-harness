@@ -2,12 +2,15 @@ import {readScript} from '../../../shared/text/script.js'
 import {projectNodeStates} from '../../../shared/production/production_stages.js'
 import {uid} from '../../shared/production/execution_support.js'
 import {assetView,compileAssets} from '../../shot_design/runtime/model_content.js'
+import {upsert} from '../../../shared/text/source.js'
 
-// 资产设定只维护四类基础资产的文字定义；人物造型由分镜按需组合，图片由素材准备生成。
+// 资产设定维护四类基础资产与人物造型的文字定义；分镜仍可补充造型，图片由参考图步骤生成。
 export const designKinds=['characters','clothing','props','scenes']
-const labels={characters:'人物',clothing:'服装',props:'道具',scenes:'场景'}
-const designView=(library,assets)=>{const view=assetView(library,{...assets,character_looks:[]});delete view.character_looks;return view}
-const designAssets=library=>Object.fromEntries(designKinds.map(kind=>[kind,library[kind]]))
+const outputKinds=[...designKinds,'character_looks']
+const designView=(library,assets)=>assetView(library,{character_looks:[],...assets})
+// 造型只在组成它的人物、服装、道具都在给定范围内时提供。
+const looksWithin=(library,assets)=>{const ids=new Set(designKinds.flatMap(kind=>assets[kind].map(row=>row.id)));return library.character_looks.filter(look=>[look.character_id,...look.prop_ids].every(id=>ids.has(id)))}
+const designAssets=library=>{const assets=Object.fromEntries(designKinds.map(kind=>[kind,library[kind]]));return {...assets,character_looks:looksWithin(library,assets)}}
 
 /** 剧本各场地点按出现顺序去重，供场景资产归并参考。 */
 export function sceneLocations(script){
@@ -19,7 +22,8 @@ export function sceneLocations(script){
  }
  return [...rows.values()]
 }
-export function candidateView(project,candidate){return {assets:designView(project.asset_library,candidate.assets)}}
+// 造型引用的人物、服装、道具可能是本次新增的，按合并后的资产库取名称。
+export function candidateView(project,candidate){const library=Object.fromEntries(outputKinds.map(kind=>[kind,upsert(structuredClone(project.asset_library[kind]),candidate.assets[kind]||[])]));return {assets:designView(library,{character_looks:[],...candidate.assets})}}
 
 export async function prepareText(projects,project,input){
  if(projectNodeStates(project).script_adaptation.status!=='confirmed'||!project.script_adaptation.data.episodes.length)throw new TypeError('请先确认完整改编剧本')
@@ -38,22 +42,22 @@ export async function prepareUnit(ctx,project,unit){
  if(unit.episode_id){
   const index=script.episodes.findIndex(episode=>episode.id===unit.episode_id);if(index<0)throw new TypeError('指定集不存在')
   const episode=script.episodes[index],retained=new Set(project.asset_retention.ids),library=Object.fromEntries(designKinds.map(kind=>[kind,project.asset_library[kind].filter(row=>!retained.has(row.id))]))
-  const prepared={...unit,context_mode:'complete',read_refs:[],material:{script:{title:script.title,episode_number:index+1,episode_count:script.episodes.length,episodes:[{title:episode.title,scenes:episode.scenes}]},scene_locations:sceneLocations({episodes:[episode]}).map(row=>({...row,scenes:row.scenes.map(text=>text.replace(/^第1集/,`第${index+1}集`))})),asset_library:designView(project.asset_library,library),
-   instruction:`本次只处理第${index+1}集（全剧共${script.episodes.length}集）。script只含这一集的正文，asset_library是全剧已有的资产。提交这一集需要的人物、服装、道具、场景：已有资产能用的，按原名称列出（定义照抄即可，程序保留原定义、图片和声线，不会改写）；已有资产里没有的才新增定义。这一集用不到的资产不要列出，它们仍留在资产库里供其他集使用。只写名称与文字定义，不生成或复制任何ID、图片引用或版本号；人物造型由后续分镜按需组合，不在此定义。`}}
+  const prepared={...unit,context_mode:'complete',read_refs:[],material:{script:{title:script.title,episode_number:index+1,episode_count:script.episodes.length,episodes:[{title:episode.title,scenes:episode.scenes}]},scene_locations:sceneLocations({episodes:[episode]}).map(row=>({...row,scenes:row.scenes.map(text=>text.replace(/^第1集/,`第${index+1}集`))})),asset_library:designView(project.asset_library,{...library,character_looks:looksWithin(project.asset_library,library)}),
+   instruction:`本次只处理第${index+1}集（全剧共${script.episodes.length}集）。script只含这一集的正文，asset_library是全剧已有的资产。提交这一集需要的人物、服装、道具、场景和人物造型：已有资产和已有造型能用的，按原名称列出（定义照抄即可，程序保留原定义、图片和声线，不会改写）；已有资产里没有的才新增定义。已有人物在这一集换了装束时，为该人物新增一套造型（character_looks，character写该人物名称）：description写基础特征（外貌、身材、发型妆容），costume写衣服，props写可选道具名称。这一集用不到的资产不要列出，它们仍留在资产库里供其他集使用。只写名称与文字定义，不生成或复制任何ID、图片引用或版本号。`}}
   const unitRef=await this.projects.documents.writeArtifact(project.basic_info.id,JSON.stringify(prepared),{extension:'json'})
   return {unit:prepared,unitRef}
  }
  const prepared={...unit,context_mode:'complete',read_refs:[],material:{script:{title:script.title,episodes:script.episodes.map(({title,scenes})=>({title,scenes}))},scene_locations:sceneLocations(script),asset_library:designView(project.asset_library,designAssets(project.asset_library)),
-  instruction:'完整改编剧本正文、各场地点索引及已有资产定义已提供。提交全剧完整的人物、服装、道具、场景四类资产定义（不是局部修改）：已有资产只作参考：符合收录条件的沿用原名称以保留其图片和声线，其余直接不列出，由程序处理它们与现有分镜的关系。只写名称与文字定义，不生成或复制任何ID、图片引用或版本号；人物造型由后续分镜按需组合，不在此定义。'}}
+  instruction:'完整改编剧本正文、各场地点索引及已有资产定义已提供。提交全剧完整的人物、服装、道具、场景四类资产定义及每个人物的造型（不是局部修改）：已有资产只作参考：符合收录条件的沿用原名称以保留其图片和声线，其余直接不列出，由程序处理它们与现有分镜的关系。每个出镜人物至少一套造型，剧本写明换装时每套装束一套造型，造型只写三部分：description基础特征（外貌、身材、发型妆容），costume衣服，props可选道具（本次定义的道具名称，可为空）；character写所属人物名称。服装资产只收录群像统一服装。只写名称与文字定义，不生成或复制任何ID、图片引用或版本号。'}}
  const unitRef=await this.projects.documents.writeArtifact(project.basic_info.id,JSON.stringify(prepared),{extension:'json'})
  return {unit:prepared,unitRef}
 }
 /** 按名称精确绑定已有资产，保留ID、图片与声线样本；新增资产由程序分配ID。 */
 export function compileCandidate(unit,project,output){
- const {changed}=compileAssets(project,{...output.assets,character_looks:[]})
- // 按集执行时已有资产保持原定义，只接受新增。
- if(unit.episode_id)return {assets:Object.fromEntries(designKinds.map(kind=>[kind,changed[kind].map(asset=>project.asset_library[kind].find(row=>row.id===asset.id)||asset)]))}
- return {assets:Object.fromEntries(designKinds.map(kind=>[kind,changed[kind]]))}
+ const {changed}=compileAssets(project,{character_looks:[],...output.assets})
+ // 按集执行时已有资产（含已有造型）保持原定义，只接受新增；已有人物的新造型由此追加到该人物名下。
+ if(unit.episode_id)return {assets:Object.fromEntries(outputKinds.map(kind=>[kind,changed[kind].map(asset=>project.asset_library[kind].find(row=>row.id===asset.id)||asset)]))}
+ return {assets:Object.fromEntries(outputKinds.map(kind=>[kind,changed[kind]]))}
 }
 /** 现有镜头、镜头所用造型和视频提示词声线引用到的资产ID。 */
 function shotReferencedIds(document){
@@ -64,13 +68,13 @@ function shotReferencedIds(document){
   for(const row of shot.props){add(row.prop_id);add(row.holder_character_id)}
   for(const beat of shot.beats)for(const line of beat.dialogues)add(line.speaker_id)
  }
- for(const look of document.asset_library.character_looks)if(ids.has(look.id))for(const id of [look.character_id,...look.clothing_ids,...look.prop_ids])add(id)
+ for(const look of document.asset_library.character_looks)if(ids.has(look.id))for(const id of [look.character_id,...look.prop_ids])add(id)
  for(const prompt of document.video_prompt.items)for(const voice of prompt.voice_references)add(voice.character_id)
  return ids
 }
 /** 每集资产记录只保留仍存在的集和资产。 */
 function cleanEpisodeAssets(document){
- const episodes=new Set(document.script_adaptation.data.episodes.map(episode=>episode.id)),assets=new Set(designKinds.flatMap(kind=>document.asset_library[kind].map(row=>row.id)))
+ const episodes=new Set(document.script_adaptation.data.episodes.map(episode=>episode.id)),assets=new Set(outputKinds.flatMap(kind=>document.asset_library[kind].map(row=>row.id)))
  document.episode_assets=document.episode_assets.filter(row=>episodes.has(row.episode_id)).map(row=>({...row,asset_ids:row.asset_ids.filter(id=>assets.has(id))}))
 }
 /** 某一集的资产：有按集记录时取记录，否则为null。 */
@@ -80,16 +84,16 @@ export function pruneRetained(document){
  if(!document.asset_retention.ids.length)return
  const used=shotReferencedIds(document),gone=new Set(document.asset_retention.ids.filter(id=>!used.has(id)))
  for(const kind of designKinds)document.asset_library[kind]=document.asset_library[kind].filter(row=>!gone.has(row.id))
- document.asset_library.character_looks=document.asset_library.character_looks.filter(look=>used.has(look.id)||![look.character_id,...look.clothing_ids,...look.prop_ids].some(id=>gone.has(id)))
+ document.asset_library.character_looks=document.asset_library.character_looks.filter(look=>used.has(look.id)||![look.character_id,...look.prop_ids].some(id=>gone.has(id)))
  document.asset_retention.ids=document.asset_retention.ids.filter(id=>used.has(id))
  cleanEpisodeAssets(document)
 }
 /** 写入本次资产设定；未列出但仍被现有分镜引用的旧资产暂时保留，分镜重新生成后清理。 */
 export function applyCandidate(next,unit,output){
  if(unit.episode_id){
-  for(const kind of designKinds)for(const asset of output.assets[kind])if(!next.asset_library[kind].some(row=>row.id===asset.id))next.asset_library[kind].push(asset)
-  const ids=designKinds.flatMap(kind=>output.assets[kind].map(asset=>asset.id))
-  if(!ids.length)throw new TypeError('本集资产不能为空，至少列出本集出现的人物或场景')
+  for(const kind of outputKinds)for(const asset of output.assets[kind]||[])if(!next.asset_library[kind].some(row=>row.id===asset.id))next.asset_library[kind].push(asset)
+  if(!designKinds.some(kind=>output.assets[kind].length))throw new TypeError('本集资产不能为空，至少列出本集出现的人物或场景')
+  const ids=outputKinds.flatMap(kind=>(output.assets[kind]||[]).map(asset=>asset.id))
   next.asset_retention.ids=next.asset_retention.ids.filter(id=>!ids.includes(id))
   next.episode_assets=[...next.episode_assets.filter(row=>row.episode_id!==unit.episode_id),{episode_id:unit.episode_id,asset_ids:ids}]
   cleanEpisodeAssets(next)
@@ -105,21 +109,26 @@ export function applyCandidate(next,unit,output){
   }),...leftover]
   retained.push(...leftover.map(old=>old.id))
  }
+ // 造型：本次列出的按名称沿用原ID与图片；未列出的旧造型仍被镜头使用时保留，其余移除。
+ if(output.assets.character_looks){
+  const used=shotReferencedIds(next),listed=new Set(output.assets.character_looks.map(look=>look.id))
+  next.asset_library.character_looks=[...output.assets.character_looks.map(look=>{const old=next.asset_library.character_looks.find(row=>row.id===look.id);return old?{...look,image_ids:[...new Set([...old.image_ids,...look.image_ids])],selected_image_id:old.selected_image_id??look.selected_image_id}:look}),...next.asset_library.character_looks.filter(old=>!listed.has(old.id)&&used.has(old.id))]
+ }
  next.asset_retention.ids=retained
  pruneRetained(next)
  cleanEpisodeAssets(next)
  // 资产设定不迁就现有分镜：有镜头引用了不再收录的资产时，分镜整体作废，等待重新生成。
- const gone=new Set(next.asset_retention.ids),affected=next.shot_design.shots.filter(shot=>[shot.scene_id,...shot.characters.flatMap(row=>{const look=next.asset_library.character_looks.find(item=>item.id===row.look_id);return [row.character_id,...(look?[...look.clothing_ids,...look.prop_ids]:[])]}),...shot.props.flatMap(row=>[row.prop_id,row.holder_character_id]),...shot.beats.flatMap(beat=>beat.dialogues.map(line=>line.speaker_id))].some(id=>gone.has(id))).map(shot=>shot.sequence)
+ const gone=new Set(next.asset_retention.ids),affected=next.shot_design.shots.filter(shot=>[shot.scene_id,...shot.characters.flatMap(row=>{const look=next.asset_library.character_looks.find(item=>item.id===row.look_id);return [row.character_id,...(look?[...look.prop_ids]:[])]}),...shot.props.flatMap(row=>[row.prop_id,row.holder_character_id]),...shot.beats.flatMap(beat=>beat.dialogues.map(line=>line.speaker_id))].some(id=>gone.has(id))).map(shot=>shot.sequence)
  if(affected.length)Object.assign(projectNodeStates(next).shot_design,{status:'rejected',reason:`已作废：资产设定重新生成后，${affected.length}个镜头（${affected.slice(0,12).join('、')}${affected.length>12?'等':''}）引用的资产已不再收录，请重新生成分镜。`})
 }
 export async function currentCandidate(projects,projectId,unit,project){
  if(unit.episode_id){
   const ids=new Set(project.episode_assets.find(row=>row.episode_id===unit.episode_id)?.asset_ids||[])
   if(!ids.size)throw new TypeError('本集尚无可修改的资产')
-  return {assets:structuredClone(Object.fromEntries(designKinds.map(kind=>[kind,project.asset_library[kind].filter(row=>ids.has(row.id))])))}
+  return {assets:structuredClone({...Object.fromEntries(designKinds.map(kind=>[kind,project.asset_library[kind].filter(row=>ids.has(row.id))])),character_looks:project.asset_library.character_looks.filter(row=>ids.has(row.id))})}
  }
  const retained=new Set(project.asset_retention.ids),assets=Object.fromEntries(designKinds.map(kind=>[kind,project.asset_library[kind].filter(row=>!retained.has(row.id))]))
  if(!designKinds.some(kind=>assets[kind].length))throw new TypeError('尚无可修改的资产设定')
- return {assets:structuredClone(assets)}
+ return {assets:structuredClone({...assets,character_looks:looksWithin(project.asset_library,assets)})}
 }
 export async function writeCandidateFiles(){return {}}

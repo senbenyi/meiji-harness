@@ -27,10 +27,10 @@ const typeNames={characters:'人物',character_looks:'造型',clothing:'服装',
 export function clipView(project,context,number,previous=null){
  const library=project.asset_library,material=context.material,described=new Map()
  const name=(kind,id)=>library[kind].find(row=>row.id===id)?.name??null
- const note=(kind,id)=>{const row=library[kind].find(item=>item.id===id);if(row&&!described.has(row.id))described.set(row.id,{type:typeNames[kind],name:row.name,description:row.description,...(kind==='character_looks'&&row.hair_and_makeup?{hair_and_makeup:row.hair_and_makeup}:{})})}
+ const note=(kind,id)=>{const row=library[kind].find(item=>item.id===id);if(row&&!described.has(row.id))described.set(row.id,{type:typeNames[kind],name:row.name,description:row.description,...(kind==='character_looks'&&row.costume?{costume:row.costume}:{})})}
  const shots=material.shots.map(shot=>{
   note('scenes',shot.scene_id)
-  for(const row of shot.characters){note('characters',row.character_id);const look=library.character_looks.find(item=>item.id===row.look_id);if(look){note('character_looks',look.id);for(const id of look.clothing_ids)note('clothing',id);for(const id of look.prop_ids)note('props',id)}}
+  for(const row of shot.characters){note('characters',row.character_id);const look=library.character_looks.find(item=>item.id===row.look_id);if(look){note('character_looks',look.id);for(const id of look.prop_ids)note('props',id)}}
   for(const row of shot.props)note('props',row.prop_id)
   return {scene:name('scenes',shot.scene_id),area:shot.area,background:shot.background,lighting:shot.lighting,camera_side:shot.camera_side,extras:shot.extras,
    characters:shot.characters.map(row=>({name:name('characters',row.character_id),look:name('character_looks',row.look_id),presence:row.presence,position:row.position,facing:row.facing,opening_state:row.opening_state,ending_state:row.ending_state})),

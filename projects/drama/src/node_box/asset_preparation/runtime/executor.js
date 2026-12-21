@@ -14,7 +14,7 @@ export function referencePlan(project,kind,asset,related,unit,model){
   // 原图仍属于该素材时才用作参考（生成前可能已被删除）。
   const baseImageId=unit.base_image_id&&asset.image_ids.includes(unit.base_image_id)?unit.base_image_id:null
   const characterBase=kind==='character_looks'&&!baseImageId?referenceImage(related.character):null
-  const sources=kind==='character_looks'?[...(characterBase?[['characters',related.character]]:[]),...related.clothing.map(row=>['clothing',row]),...related.props.map(row=>['props',row])]:[]
+  const sources=kind==='character_looks'?[...(characterBase?[['characters',related.character]]:[]),...related.props.map(row=>['props',row])]:[]
   const referenceRows=[],missing=[]
   // 当前图片模型不支持参考图时忽略参考，按文字定义生成；换成支持的模型后自动变为先基础图、再以它为参考出造型图。
   const supportsReferences=['gpt-image','grok-image'].includes(model)

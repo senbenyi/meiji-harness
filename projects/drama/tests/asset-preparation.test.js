@@ -13,9 +13,9 @@ const base=(id,name,description)=>({id,name,description,image_ids:[],selected_im
 test('出图提示词只含名称与文字定义，按名称说明参考图，不含ID、图片引用和声线',()=>{
  const character={...base('char_1','武松','高大健壮'),image_ids:['img_a'],selected_image_id:'img_a',voice_profile:{description:'低沉',reference_audio_ref:'artifacts/v.wav',revision:1}}
  const robe={...base('cloth_1','玄色短打','玄色粗布短衣'),group_key:''},staff=base('prop_1','哨棒','齐眉木棒')
- const look={...base('look_1','打虎装','赶路装束'),character_id:'char_1',clothing_ids:['cloth_1'],prop_ids:['prop_1'],hair_and_makeup:'束发'}
- const prompt=assetPrompt({kind:'character_looks',asset:look,related:{character,clothing:[robe],props:[staff]},references:[{image_id:'img_a',subjects:[{kind:'characters',name:'武松'}]}],rules:'规则正文',memory:'记忆正文',instruction:'偏写实'})
- assert.equal(prompt,'单人全身像，画面中只有一个人，正面站立，表情自然，纯色干净背景。外貌年龄与描述的岁数一致。\n人物造型「打虎装」：赶路装束。\n这个人是：武松（高大健壮）\n身穿：玄色短打（玄色粗布短衣）\n随身携带：哨棒（齐眉木棒）\n发型与妆容：束发\n\n参照第1张参考图中人物「武松」的样子，成图仍是一幅单一对象的完整画面。\n\n用户要求：偏写实\n\n规则正文\n\n记忆正文')
+ const look={...base('look_1','打虎装','束发，赶路装束'),character_id:'char_1',prop_ids:['prop_1'],costume:'玄色粗布短衣'}
+ const prompt=assetPrompt({kind:'character_looks',asset:look,related:{character,props:[staff]},references:[{image_id:'img_a',subjects:[{kind:'characters',name:'武松'}]}],rules:'规则正文',memory:'记忆正文',instruction:'偏写实'})
+ assert.equal(prompt,'单人全身像，画面中只有一个人，正面站立，表情自然，纯色干净背景。外貌年龄与描述的岁数一致。\n人物造型「打虎装」\n这个人是：武松（高大健壮）\n基础特征：束发，赶路装束\n身穿：玄色粗布短衣\n随身携带：哨棒（齐眉木棒）\n\n参照第1张参考图中人物「武松」的样子，成图仍是一幅单一对象的完整画面。\n\n用户要求：偏写实\n\n规则正文\n\n记忆正文')
  assert.doesNotMatch(prompt,/char_1|cloth_1|prop_1|look_1|img_a|image_ids|selected_image_id|voice|artifacts|[{}"]/)
  const person=assetPrompt({kind:'characters',asset:character})
  assert.match(assetPrompt({kind:'characters',asset:base('c','武大郎/大郎','矮小')}),/人物「武大郎」：矮小。$/,'斜杠别名只用主名')
@@ -35,7 +35,7 @@ test('默认出图规则只含图片要求，不追加通用作者/审核者长�
 })
 
 test('一次生成多项时基础资产先于人物造型，仅缺图的目标才生成',async()=>{
- const look={...base('look','造型',''),character_id:'person',clothing_ids:[],prop_ids:[],hair_and_makeup:''}
+ const look={...base('look','造型',''),character_id:'person',prop_ids:[],costume:''}
  const project={node_states:{shot_design:{status:'confirmed'}},asset_library:{characters:[{...base('person','人物','')}],clothing:[],props:[base('prop','道具',''),{...base('ready','已有图',''),image_ids:['img']}],scenes:[base('scene','场景','')],character_looks:[look]},
   shot_design:{shots:[{characters:[{character_id:'person',look_id:'look'}],scene_id:'scene',props:[{prop_id:'prop'},{prop_id:'ready'}]}]}}
  const executor=new ImageProductionExecutor({projects:{}})
@@ -58,13 +58,13 @@ test('真实出图使用精简提示词；进行中显示生成中与排队中�
  const prompts=[];f.models.generateImage=async input=>{prompts.push(input);return original(input)}
  await f.run('asset_preparation');assert.deepEqual(f.projects.assetImageStates(id),{})
  assert.equal(prompts.length,2,'只有一套造型时不出基础人物图');assert.match(prompts[0].prompt,/^一处空无一人的环境全景，单幅完整画面，光线自然。\n场景「营帐」：营帐内部。/);assert.match(prompts[1].prompt,/^单人全身像，画面中只有一个人，正面站立，表情自然，纯色干净背景。外貌年龄与描述的岁数一致。\n人物造型「张飞战袍定妆」/)
- assert.match(prompts[1].prompt,/这个人是：张飞（魁梧勇猛）\n身穿：战袍（深色战袍）/);assert.match(prompts[0].prompt,/一幅完整的单幅画面，主体居中/);assert.doesNotMatch(prompts[0].prompt,/单人|服装|道具|造型/,'场景图的提示词不提其他类别')
+ assert.match(prompts[1].prompt,/这个人是：张飞（魁梧勇猛）\n基础特征：张飞穿深色战袍\n身穿：深色战袍/);assert.match(prompts[0].prompt,/一幅完整的单幅画面，主体居中/);assert.doesNotMatch(prompts[0].prompt,/单人|服装|道具|造型/,'场景图的提示词不提其他类别')
  for(const row of prompts)assert.doesNotMatch(row.prompt,/fixture_zhang|fixture_tent|image_ids|selected_image_id|voice_profile|提交当前动作/)
  assert.equal((await f.project()).node_states.asset_preparation.status,'confirmed')
 })
 
 test('用到两套及以上造型才需基础人物图并最先生成；按人物生成时一套造型只出造型图',async()=>{
- const look=(id)=>({...base(id,id,''),character_id:'person',clothing_ids:[],prop_ids:[],hair_and_makeup:''})
+ const look=(id)=>({...base(id,id,''),character_id:'person',prop_ids:[],costume:''})
  const project={node_states:{shot_design:{status:'confirmed'}},asset_library:{characters:[base('person','人物','')],clothing:[],props:[],scenes:[],character_looks:[look('look_a'),look('look_b')]},
   shot_design:{shots:[{characters:[{character_id:'person',look_id:'look_a'}],scene_id:null,props:[]}]}}
  assert.deepEqual([...requiredAssetIds(project)],['look_a'])
@@ -142,14 +142,14 @@ test('准备阶段的原始资料：出图对象、文字定义、图片要求�
  const item=(id,name,image_ids=[],selected_image_id=null)=>({id,name,description:name+'的描述',image_ids,selected_image_id})
  const project={asset_references:[{asset_id:'person',image_id:'img_manual'}],asset_library:{scenes:[],props:[],
   characters:[{...item('person','武大郎'),voice_profile:{description:'',reference_audio_ref:null,revision:0}}],clothing:[{...item('cloth','炊饼小贩装'),group_key:''}],
-  character_looks:[{...item('look','武大郎·炊饼小贩'),character_id:'person',clothing_ids:['cloth'],prop_ids:[],hair_and_makeup:'束发'}]}}
+  character_looks:[{...item('look','武大郎·炊饼小贩'),character_id:'person',prop_ids:[],costume:''}]}}
  const fresh=unitMaterials(project,{target_id:'look',requirement:'',base_image_id:null},'grok-image')
  assert.deepEqual(fresh.target,{type:'人物造型',name:'武大郎·炊饼小贩'});assert.match(fresh.definition,/武大郎/);assert.equal(fresh.image_requirement,'（未填写）')
- assert.deepEqual(fresh.reference_images,[{purpose:'人工参考图',image_id:'img_manual'}]);assert.deepEqual(fresh.missing,['服装「炊饼小贩装」还没有可用的图片','人物「武大郎」还没有基础图，改用人工参考图']);assert.equal(fresh.supports_reference_images,true)
+ assert.deepEqual(fresh.reference_images,[{purpose:'人工参考图',image_id:'img_manual'}]);assert.deepEqual(fresh.missing,['人物「武大郎」还没有基础图，改用人工参考图']);assert.equal(fresh.supports_reference_images,true)
  project.asset_library.character_looks[0].image_ids=['img_old'];project.asset_library.clothing[0].image_ids=['img_cloth']
  const again=unitMaterials(project,{target_id:'look',requirement:'换成侧身',base_image_id:'img_old'},'grok-image')
- assert.deepEqual(again.reference_images,[{purpose:'原图（在它的基础上生成）',image_id:'img_old'},{purpose:'服装「炊饼小贩装」的图',image_id:'img_cloth'}]);assert.deepEqual(again.missing,[]);assert.equal(again.image_requirement,'换成侧身')
- const look=project.asset_library.character_looks[0],related={character:project.asset_library.characters[0],clothing:project.asset_library.clothing,props:[]}
+ assert.deepEqual(again.reference_images,[{purpose:'原图（在它的基础上生成）',image_id:'img_old'}],'造型的衣服写在文字里，不再引用服装图');assert.deepEqual(again.missing,[]);assert.equal(again.image_requirement,'换成侧身')
+ const look=project.asset_library.character_looks[0],related={character:project.asset_library.characters[0],props:[]}
  assert.deepEqual(referencePlan(project,'character_looks',look,related,{base_image_id:'img_old'},'grok-image').referenceRows.map(row=>row.image_id),again.reference_images.map(row=>row.image_id))
  const plain=unitMaterials(project,{target_id:'look',requirement:'',base_image_id:'img_old'},'other-model');assert.deepEqual(plain.reference_images,[]);assert.deepEqual(plain.missing,['图片模型 other-model 不支持参考图，本次只按文字生成'])
 })

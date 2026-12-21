@@ -12,7 +12,7 @@ function populated(){
  p.source_analysis={source_revision_id:'src_001',chapters:[{id:'episode_001',sequence:1,title:'第一集',summary:'原著事实',body:'x'.repeat(100)}],coverage_ref:null}
  p.script_adaptation.data={title:'对峙',episodes:[{id:'episode_one',title:'开场',scenes:[{scene_number:1,location:'营帐',time:'日',interior_exterior:'内景',estimated_seconds:60,body:'artifacts/script.txt'}]}]}
  const asset=(id,name,image)=>({id,name,description:name,image_ids:[image],selected_image_id:image})
- p.asset_library={characters:[{...asset('char_001','张飞','img_face'),voice_profile:{description:'低沉浑厚',reference_audio_ref:null,revision:1}}],clothing:[{...asset('clothing_001','战袍','img_clothing'),group_key:''}],props:[asset('prop_001','蛇矛','img_prop')],scenes:[{...asset('scene_001','战场','img_scene'),layout:'开阔',entrances:'东侧入口',landmarks:'大旗'}],character_looks:[{...asset('look_001','持矛造型','img_look'),character_id:'char_001',clothing_ids:['clothing_001'],prop_ids:['prop_001'],hair_and_makeup:'束发'}]}
+ p.asset_library={characters:[{...asset('char_001','张飞','img_face'),voice_profile:{description:'低沉浑厚',reference_audio_ref:null,revision:1}}],clothing:[{...asset('clothing_001','战袍','img_clothing'),group_key:''}],props:[asset('prop_001','蛇矛','img_prop')],scenes:[{...asset('scene_001','战场','img_scene'),layout:'开阔',entrances:'东侧入口',landmarks:'大旗'}],character_looks:[{...asset('look_001','持矛造型','img_look'),character_id:'char_001',prop_ids:['prop_001'],costume:''}]}
  p.shot_design={shots:[{id:'shot_001',episode_id:'episode_one',sequence:1,revision:1,script_revision:1,scene_id:'scene_001',area:'',background:'',lighting:'',camera_side:'',extras:'',characters:[{character_id:'char_001',look_id:'look_001',presence:'on_screen',position:'',facing:'',opening_state:'站立',ending_state:''}],props:[{prop_id:'prop_001',holder_character_id:'char_001',opening_state:'右手持矛'}],reference_images:[{image_id:'img_look',role:'人物定妆'},{image_id:'img_scene',role:'场景布局'}],beats:[{id:'beat_001',duration_seconds:5,action:'举矛',shot_size:'',camera:'固定全景',camera_movement:'',composition:'',scene_changes:'',effects:'',dialogues:[{id:'dialogue_001',speaker_id:'char_001',text:'来战！',delivery:{emotion:'愤怒',volume:'高',pace:'短促',breath:'有力'}}],soundscape:'风声',music:''}]}]}
  p.clip_arrangement={clips:[{id:'clip_001',sequence:1,duration_seconds:5,sources:[{shot_id:'shot_001',beat_ids:['beat_001']}],mode:'reference',first_image_id:null,last_image_id:null}]}
  p.video_prompt={items:[{id:'prompt_001',clip_id:'clip_001',mode:'reference',revision:1,prompt_ref:'generation/prompt_001.txt',reference_images:[{image_id:'img_look',role:'人物定妆'}],voice_references:[]}]}
@@ -52,7 +52,7 @@ test('人工编辑拒绝过期版本、直接修改状态、额外字段和非�
 
 test('人物/衣服/道具/造型的逻辑关系独立，选图及引用不能悬空',()=>{
  const p=populated();assert.equal(p.asset_library.character_looks[0].prop_ids[0],'prop_001')
- const bad=structuredClone(p);bad.asset_library.clothing=[];assert.throws(()=>assertProjectDocument(bad),/引用不存在/)
+ const bad=structuredClone(p);bad.asset_library.props=[];assert.throws(()=>assertProjectDocument(bad),/引用不存在/)
  const image=structuredClone(p);image.asset_library.characters[0].selected_image_id='img_other';assert.throws(()=>assertProjectDocument(image),/所选图片/)
  const holder=structuredClone(p);holder.shot_design.shots[0].props[0].holder_character_id='unknown';assert.throws(()=>assertProjectDocument(holder),/引用不存在/)
 })

@@ -486,3 +486,16 @@ header,main,[role=status]{padding:16px}header{display:flex;align-items:center;ju
 .production-workspace .production-slot-actions{display:flex;gap:4px;flex-wrap:nowrap}
 .production-workspace .production-slot-button{min-height:0;padding:3px 8px;font-size:12px;border-radius:6px}
 .production-workspace .production-import-source{max-width:360px}
+/* 资产卡片：介绍文字与造型描述可就地编辑 */
+.production-inline-description{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+.production-inline-text{cursor:text;border-radius:6px;margin:0}
+.production-inline-text:hover,.production-inline-text:focus-visible{background:var(--surface-2,rgba(127,127,127,.12));outline:none}
+.production-inline-input{width:100%;box-sizing:border-box;font:inherit;line-height:1.6}
+.production-inline-edit-button{font-size:12px;padding:2px 8px;margin-left:6px}
+/* 造型编辑：可选道具逐个删除 */
+.production-look-props-field{display:flex;flex-direction:column;gap:6px}
+.production-look-props{display:flex;flex-wrap:wrap;gap:6px}
+.production-look-prop{display:inline-flex;align-items:center;gap:4px;padding:2px 4px 2px 10px;border:1px solid #343a44;border-radius:999px}
+.production-look-prop button{padding:0 6px;line-height:1.4}
+/* 分片生成中的按钮：禁用但保持可读，前置加载圈。 */
+.production-generating{display:inline-flex;align-items:center;gap:6px}.production-generating:disabled{opacity:.85;cursor:progress}

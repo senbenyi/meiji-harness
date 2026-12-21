@@ -6,11 +6,17 @@ const line=(label,value)=>value?`${label}：${value}`:''
 const mainName=name=>name.split(/[\/／]/)[0].trim()||name
 const define=asset=>asset.description?`${mainName(asset.name)}（${asset.description}）`:mainName(asset.name)
 
+/** 个人服装：group填的是某个人物的名称（含斜杠别名）。其余为群像统一服装或未归属服装。 */
+export function personalClothing(library,row){
+ const key=(row.group_key||'').trim();if(!key)return false
+ return library.characters.some(character=>character.name===key||character.name.split(/[\/／]/).map(name=>name.trim()).includes(key))
+}
+
 /** 造型的组成资产；其他类型为空。 */
 export function relatedAssets(project,kind,asset){
  if(kind!=='character_looks')return {}
  const find=(rows,id)=>rows.find(row=>row.id===id)
- return {character:find(project.asset_library.characters,asset.character_id),clothing:asset.clothing_ids.map(id=>find(project.asset_library.clothing,id)).filter(Boolean),props:asset.prop_ids.map(id=>find(project.asset_library.props,id)).filter(Boolean)}
+ return {character:find(project.asset_library.characters,asset.character_id),props:asset.prop_ids.map(id=>find(project.asset_library.props,id)).filter(Boolean)}
 }
 
 /** 目标对象的文字定义：一句本类别的正面构图说明加名称与描述，只写要出现在画面里的内容。既写入提示词，也记录为该图片的生成依据。 */
@@ -21,11 +27,11 @@ export function assetDefinition({kind,asset,related={}}){
  if(kind==='props')return `单件物品的静物展示，纯色干净背景，画面中只有这一件物品。\n${named}：${text(asset.description)}`
  if(kind==='scenes')return [`一处空无一人的环境全景，单幅完整画面，光线自然。\n${named}：${text(asset.description)}`,line('空间布局',asset.layout),line('出入口',asset.entrances),line('固定地标',asset.landmarks)].filter(Boolean).join('\n')
  return [
-  `单人全身像，画面中只有一个人，正面站立，表情自然，纯色干净背景。外貌年龄与描述的岁数一致。\n${named}：${text(asset.description)}`,
+  `单人全身像，画面中只有一个人，正面站立，表情自然，纯色干净背景。外貌年龄与描述的岁数一致。\n${named}`,
   line('这个人是',related.character?define(related.character):''),
-  line('身穿',(related.clothing||[]).map(define).join('；')),
+  line('基础特征',asset.description.replace(/[。.\s]+$/,'')),
+  line('身穿',asset.costume.replace(/[。.\s]+$/,'')),
   line('随身携带',(related.props||[]).map(define).join('；')),
-  line('发型与妆容',asset.hair_and_makeup),
  ].filter(Boolean).join('\n')
 }
 

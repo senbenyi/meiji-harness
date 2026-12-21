@@ -113,9 +113,9 @@ const productSchemas = {
       object({
         ...assetBase,
         character_id: id,
-        clothing_ids: ids,
+        // 造型只含三部分：description写基础特征（外貌、身材、发型妆容等），costume写衣服，prop_ids为可选道具。
+        costume: string(),
         prop_ids: ids,
-        hair_and_makeup: string(),
       }),
     ),
   }),
@@ -323,7 +323,7 @@ for(const [kind,schema]of Object.entries(productSchemas.asset_library.properties
     schema.items.properties.voice_profile['x-model']={name:'voice_description',select:['description']};
   }
   if(kind==='clothing')modelName(schema.items,'group_key','group');
-  if(kind==='character_looks')for(const [key,name]of [['character_id','character'],['clothing_ids','clothing'],['prop_ids','props']])modelName(schema.items,key,name);
+  if(kind==='character_looks')for(const [key,name]of [['character_id','character'],['prop_ids','props']])modelName(schema.items,key,name);
 }
 const modelShots=productSchemas.shot_design.properties.shots,modelShot=modelShots.items,modelBeat=modelShot.properties.beats.items;
 readonlyFields(modelShot,['id','episode_id','sequence','revision','script_revision','reference_images']);
@@ -339,7 +339,7 @@ productSchemas.video_prompt.properties.items.items.properties.prompt_ref['x-cont
 ]};
 projectDocumentSchema['x-model-targets']={
   script_adaptation:{path:['script_adaptation','data'],episode:'episodes',partialArray:'episodes'},
-  asset_design:{path:['asset_library'],content:'assets',omit:['character_looks']},
+  asset_design:{path:['asset_library'],content:'assets'},
   shot_design:{path:['shot_design'],related:{assets:['asset_library']},partialArray:'shots'},
   video_prompt:{path:['video_prompt','items','*','prompt_ref'],content:'prompt',unitKey:'clip_id'},
   asset_preparation:{path:['asset_library'],media:'image'},
@@ -508,8 +508,6 @@ export function assertProjectDocument(document) {
     }
   for (const look of document.asset_library.character_looks) {
     requireId("characters", look.character_id, "looks.character_id");
-    for (const value of look.clothing_ids)
-      requireId("clothing", value, "looks.clothing_ids");
     for (const value of look.prop_ids)
       requireId("props", value, "looks.prop_ids");
   }
