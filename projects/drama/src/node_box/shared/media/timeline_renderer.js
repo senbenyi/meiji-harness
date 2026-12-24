@@ -7,7 +7,7 @@ export async function renderTimeline(service,ctx,project,timeline,{start=0,end}=
   const id=project.basic_info.id,settings=project.delivery.settings,duration=Math.max(...timeline.clips.map(c=>c.position_seconds+c.out_seconds-c.in_seconds));end??=duration
   if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||end<=start||end>duration+0.05)throw new TypeError('导出范围越界')
   return withTemporary(async root=>{
-    const pieces=[],inputs=[],filters=[];let cursor=0,index=0
+    const pieces=[],filters=[];let cursor=0,index=0
     for(const edit of [...timeline.clips].sort((a,b)=>a.position_seconds-b.position_seconds)){
       if(edit.position_seconds<cursor-0.001)throw new TypeError('时间线片段不能重叠')
       const gap=edit.position_seconds-cursor;if(gap>0.001){const gapFile=join(root,`gap${index}.mp4`);await command('ffmpeg',['-v','error','-f','lavfi','-i',`color=c=black:s=${settings.width}x${settings.height}:r=${settings.fps}`,'-f','lavfi','-i','anullsrc=r=48000:cl=stereo','-t',String(gap),'-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac','-y',gapFile],{signal:ctx.signal});pieces.push(gapFile)}

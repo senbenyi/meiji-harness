@@ -1,7 +1,7 @@
 import {projectNodeStates} from '../shared/production/production_stages.js'
 import { MemoryService } from "../memory/service.js";
 import { EventEmitter } from "node:events";
-import { mkdir, readFile, writeFile, rename, rm } from "node:fs/promises";
+import { mkdir, readFile, writeFile, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { ProjectDocumentStore } from "./drama_document_store.js";
@@ -103,7 +103,8 @@ export class ProjectWorkspaceService extends EventEmitter {
         );
       return { project, session_id: sessionId, workspace: row?.workspace, execution_states: this.executionStates(project.basic_info.id), asset_image_states: this.assetImageStates(project.basic_info.id) };
     } catch (error) {
-      if (error.code === "PROJECT_SCOPE") return { project: null };
+      // 短剧文件已不存在时按未绑定短剧处理，会话仍可打开。
+      if (["PROJECT_SCOPE", "ENOENT"].includes(error.code)) return { project: null };
       throw error;
     }
   }
@@ -130,19 +131,26 @@ export class ProjectWorkspaceService extends EventEmitter {
   }
   async listProjects() {
     const state = await this.bindings();
-    return Promise.all(
+    const rows = await Promise.all(
       Object.values(state.requests)
         .filter((row) => row.session_id && !row.deleted)
         .map(async (row) => {
-          const p = await this.documents.read(row.project_id);
-          return {
-            id: row.project_id,
-            name: p.basic_info.name,
-            aspect_ratio: p.basic_info.aspect_ratio,
-            session_id: row.session_id,
-          };
+          try {
+            const p = await this.documents.read(row.project_id);
+            return {
+              id: row.project_id,
+              name: p.basic_info.name,
+              aspect_ratio: p.basic_info.aspect_ratio,
+              session_id: row.session_id,
+            };
+          } catch (error) {
+            // 一部短剧被删除或格式不支持时跳过，不影响其余短剧。
+            console.warn(`[drama] 片库跳过无法读取的短剧 ${row.project_id}: ${error.message}`);
+            return null;
+          }
         }),
     );
+    return rows.filter(Boolean);
   }
   async startSession(requestId) {
     if (typeof requestId !== "string" || !requestId)

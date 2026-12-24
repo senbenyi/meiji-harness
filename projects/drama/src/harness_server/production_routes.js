@@ -23,6 +23,7 @@ export function createProductionRoutes(projects){
     const project=await projects.context(sessionId,url.searchParams.get('project_id')||undefined)
     if(req.method==='GET'&&url.pathname==='/api/drama/production-script'){const text=await service.exportScript(project);res.writeHead(200,{'content-type':'text/plain; charset=utf-8','cache-control':'private, no-store','content-disposition':`attachment; filename=script.txt; filename*=UTF-8''${encodeURIComponent(project.script_adaptation.data.title+'.txt')}`});res.end(text);return true}
     if(req.method==='GET'&&url.pathname==='/api/drama/production-prompts'){const {name,text}=await service.exportPrompts(project,url.searchParams.get('unit_id')||undefined);res.writeHead(200,{'content-type':'text/plain; charset=utf-8','cache-control':'private, no-store','content-disposition':`attachment; filename=prompts.txt; filename*=UTF-8''${encodeURIComponent(name)}`});res.end(text);return true}
+    if(req.method==='GET'&&url.pathname==='/api/drama/production-comfy'){const {name,bytes}=await service.exportComfy(project,url.searchParams.get('unit_id')||undefined,url.searchParams.get('lora')||'turbo');res.writeHead(200,{'content-type':'application/zip','cache-control':'private, no-store','content-disposition':`attachment; filename=comfy.zip; filename*=UTF-8''${encodeURIComponent(name)}`});res.end(bytes);return true}
     if(req.method==='GET'&&url.pathname==='/api/drama/production-rules'){json(res,200,await service.rules(project,url.searchParams.get('stage')));return true}
     if(req.method==='GET'&&url.pathname==='/api/drama/production-file'){
       const ref=url.searchParams.get('ref');let bytes
@@ -39,6 +40,8 @@ export function createProductionRoutes(projects){
     if(url.pathname==='/api/drama/production-rules'){json(res,200,await service.changeRules(project,url.searchParams.get('stage'),await body(req)));return true}
     const cancel=url.pathname.match(/^\/api\/drama\/production-tasks\/([^/]+)\/cancel$/)
     if(cancel){json(res,200,await service.cancel(decodeURIComponent(cancel[1]),{sessionId,projectId:project.basic_info.id}));return true}
+    const retry=url.pathname.match(/^\/api\/drama\/production-tasks\/([^/]+)\/retry$/)
+    if(retry){const {action,request_id}=await body(req);json(res,202,await service.retry(decodeURIComponent(retry[1]),action,{sessionId,projectId:project.basic_info.id,requestId:request_id}));return true}
     const run=url.pathname.match(/^\/api\/drama\/production\/([a-z_]+)$/)
     if(run){const {request_id,project_id,...input}=await body(req);json(res,202,await service.run(run[1],input,{sessionId,projectId:project_id||project.basic_info.id,requestId:request_id,source:'ui'}));return true}
     json(res,404,{message:'制作端点不存在'});return true

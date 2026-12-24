@@ -471,9 +471,10 @@ header,main,[role=status]{padding:16px}header{display:flex;align-items:center;ju
 .production-stale{display:flex;align-items:center;gap:12px;margin:0 0 12px;padding:8px 12px;border:1px solid var(--workflow-red);border-radius:6px}
 .production-stale p{margin:0;flex:1}
 .production-review-approval{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:8px 0 12px}
-.production-prompt-export{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0 12px}
-.production-workspace .production-prompt-export a{padding:6px 9px;border:1px solid currentColor;border-radius:6px;color:#e0b872;font-size:12px;line-height:18px;text-decoration:none}
-.production-workspace .production-prompt-export a:is(:hover,:focus-visible){text-decoration:underline}
+.production-prompt-export,.production-comfy-export{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0 12px}
+.production-workspace .production-prompt-export a,.production-workspace .production-comfy-export a{padding:6px 9px;border:1px solid currentColor;border-radius:6px;color:#e0b872;font-size:12px;line-height:18px;text-decoration:none}
+.production-workspace .production-prompt-export a:is(:hover,:focus-visible),.production-workspace .production-comfy-export a:is(:hover,:focus-visible){text-decoration:underline}
+.production-workspace .production-comfy-export select{min-height:32px;padding:4px 8px;border:1px solid currentColor;border-radius:6px;background:transparent;color:#e0b872;font-size:12px}
 .production-episode-plan{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
 .production-workspace .production-prompt-body{margin:8px 0 10px;font-family:inherit;max-height:420px;overflow:auto}
 .production-workspace .production-prompt-body[data-tone=error]{color:var(--workflow-red)}

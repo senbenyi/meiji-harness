@@ -1,6 +1,5 @@
 import {randomUUID} from 'node:crypto'
-import {probeBytes,command as mediaCommand} from '../../../shared/media/media.js'
-const commandMedia=(args,signal)=>mediaCommand('ffmpeg',args,{signal})
+import {probeBytes} from '../../../shared/media/media.js'
 export async function manual(ctx,command){const {projects}=this,id=ctx.task.metadata.project_id;
 if(command.kind==='video_reject')return {next:await projects.documents.mutate(id,p=>{ctx.signal.throwIfAborted();const take=p.videos.find(v=>v.id===command.take_id);if(!take)throw new TypeError('视频不存在');take.status='rejected';p.node_states.video_render.product_revision++;p.node_states.video_render.status='draft';return p})}
 if(command.kind==='video_select')return {next:await projects.documents.mutate(id,p=>{ctx.signal.throwIfAborted();const take=p.videos.find(v=>v.id===command.take_id);if(!take)throw new TypeError('视频候选不存在');for(const row of p.videos.filter(v=>v.clip_id===take.clip_id))row.status=row.id===take.id?'approved':row.status==='approved'?'candidate':row.status;p.node_states.video_render.product_revision++;p.node_states.video_render.status='draft';return p})}

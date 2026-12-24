@@ -1,24 +1,6 @@
 import {projectStages} from '../../shared/production/production_stages.js'
 import { taskEndReason, TASK_END_REASONS } from '@agent-modules/task/models'
 
-/** 等待程序盒子终态；取消归任务管理器处理，不把未完成结果当成功。 */
-export async function waitBoxTask(records, groupId, signal) {
-  if (!records.tasks.detail(records.scope, groupId)) throw new Error('任务不存在')
-  await new Promise((resolve, reject) => {
-    let unsubscribe = () => {}
-    const cleanup = () => { unsubscribe(); signal?.removeEventListener('abort', abort) }
-    const check = () => {
-      const detail = records.tasks.detail(records.scope, groupId)
-      if (!['queued', 'running'].includes(detail.status)) { cleanup(); resolve() }
-    }
-    const abort = () => { records.tasks.cancel(records.scope, groupId, '会话调用已取消'); cleanup(); reject(signal.reason || new Error('已取消')) }
-    unsubscribe = records.tasks.store.subscribe(scope => { if (scope === records.scope) check() })
-    if (signal?.aborted) abort()
-    else { signal?.addEventListener('abort', abort, { once: true }); check() }
-  })
-  return boxReport(records.tasks.detail(records.scope, groupId))
-}
-
 /** 报告只取任务保存的事实，不读取可能已经变化的短剧来伪造旧执行结果。 */
 export function boxReport(detail) {
   const task = detail.tasks[0], metadata = task.metadata
@@ -47,7 +29,7 @@ export function boxReport(detail) {
     source_session_id: metadata.source_session_id || metadata.session_id,
     node_type: task.node_type, action: task.action, status: detail.status, decision,
     reason_type: reasonType, reason_label: reasonType ? TASK_END_REASONS[reasonType].label : '',
-    requires_user_decision: (metadata.production||['script_revision', 'script_adaptation', 'scene_extraction', 'group_setting', 'character_extraction', 'costume_image', 'scene_image', 'shot_design'].includes(task.node_type)) && (detail.status === 'failed' || detail.status === 'rejected' && decision === 'content_issue'),
+    requires_user_decision: Boolean(metadata.production) && (detail.status === 'failed' || detail.status === 'rejected' && decision === 'content_issue'),
     goal: metadata.goal || metadata.instruction || '创建短剧',
     reason: detail.status === 'rejected' && review ? review.issues.map(issue => `${issue.location}：${issue.reason}；${issue.suggestion}`).join('\n') : detail.reason || '',
     parent_group_id: metadata.parent_group_id || null,
@@ -65,14 +47,4 @@ export function boxReport(detail) {
       review_packet: { goal: metadata.goal || metadata.instruction, instruction: metadata.instruction,
         ...structuredClone(metadata.input_snapshot || {}), candidate: structuredClone(candidate) } } : {}),
   }
-}
-
-/** 重试决策来自面板点击；模型Tool不可将自身调用伪装为用户选择。 */
-export function userRetry(parent, { source, action }) {
-  if (action === undefined) return null
-  if (source !== 'ui' || !['continue', 'regenerate'].includes(action) || !parent || !boxReport(parent).requires_user_decision)
-    throw new Error('需由用户选择内容审核失败任务的继续修改或重新生成')
-  const candidate = parent.steps.findLast(step => step.result?.output)?.result.output
-  if (action === 'continue' && !candidate) throw new Error('没有可继续修改的有效结果，请选择重新生成')
-  return { candidate: structuredClone(candidate || null), issues: structuredClone(parent.steps.findLast(step => step.result?.review)?.result.review.issues || []) }
 }

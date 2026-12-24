@@ -1,6 +1,6 @@
 import {promptContext} from '../../src/node_box/video_prompt/runtime/context.js'
 import assert from 'node:assert/strict'
-import {mkdtemp,rm,readFile,writeFile} from 'node:fs/promises'
+import {mkdtemp,rm,readFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {randomUUID} from 'node:crypto'
@@ -10,14 +10,12 @@ import {createRecordService} from '../../src/records/service.js'
 import {createModelSettings} from '../../src/settings/model-settings.js'
 import {ProductionService} from '../../src/node_box/shared/production/service.js'
 import {createProjectHttpHandler} from '../../src/harness_server/project_routes.js'
-import {command,probeBytes} from '../../src/shared/media/media.js'
-import {sourceChapters,sourcePages,assertCoverage} from '../../src/shared/text/source.js'
-import {arrangeClips} from '../../src/node_box/clip_arrangement/runtime/pipeline.js'
+import {command} from '../../src/shared/media/media.js'
 export const call=(name,args={})=>({id:'call_'+randomUUID(),type:'function',function:{name,arguments:JSON.stringify(args)}})
 export const reply=calls=>({role:'assistant',content:null,tool_calls:calls})
 export async function fixture(t,{script='第一集 营帐\n张飞走进营帐。\n第二集 对峙\n张飞说：“来战！”',author,previewHtml}={}){
  const root=await mkdtemp(join(tmpdir(),'drama-complete-')),records=createRecordService(root)
- let service,projects,production,origin;const calls=[],requests=[]
+ let projects,production,origin;const calls=[],requests=[]
  const image=join(root,'fixture.png'),video=join(root,'fixture.mp4')
  await command('ffmpeg',['-v','error','-f','lavfi','-i','color=c=blue:s=64x64','-frames:v','1','-y',image])
  await command('ffmpeg',['-v','error','-f','lavfi','-i','color=c=blue:s=64x64:r=10','-f','lavfi','-i','sine=frequency=240:sample_rate=48000','-t','4','-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac','-y',video])

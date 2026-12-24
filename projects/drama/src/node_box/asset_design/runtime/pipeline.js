@@ -100,7 +100,7 @@ export function applyCandidate(next,unit,output){
   cleanEpisodeAssets(next)
   return
  }
- const used=shotReferencedIds(next),retained=[]
+ const retained=[]
  for(const kind of designKinds){
   const kept=new Set(output.assets[kind].map(asset=>asset.id)),leftover=next.asset_library[kind].filter(old=>!kept.has(old.id))
   next.asset_library[kind]=[...output.assets[kind].map(asset=>{

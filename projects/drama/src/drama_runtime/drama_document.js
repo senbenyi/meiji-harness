@@ -591,7 +591,6 @@ export function assertProjectDocument(document) {
       prompt.voice_references.length > 3
     )
       failure("video_prompt", "参考素材数量超限");
-    const clip = clips.get(prompt.clip_id);
     if (
       prompt.mode !== "reference" &&
       (prompt.reference_images.length || prompt.voice_references.length)

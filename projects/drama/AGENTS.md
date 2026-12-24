@@ -78,3 +78,4 @@
 
 - 视频提示词由video_prompt/runtime/context.js固定参考与说话人编号，h3_prompt.js校验并编译官方结构；模型返回字段对象，程序保存有序引用。video_render发送前复核结构与当前引用，使用MiniMax H3时原样发送最终文本（Seedance的转换见上文），不在结构外拼接记忆或补充意见。
 - 视频提示词步骤可导出TXT（harness-http `GET /api/drama/production-prompts`，`unit_id`为集ID时只导出该集）：按集和分片顺序动态合并已保存的完整提示词原文，不截断、不另存副本；没有提示词的分片写明“尚未生成提示词”。导出的是保存的原文，不是发送给Seedance前转换的文字版。
+- 视频提示词步骤可导出ComfyUI（harness-http `GET /api/drama/production-comfy`，`unit_id`为集ID时只导出该集，`lora`为`turbo`或`none`，默认`turbo`）：按分片模式写入官方 T2V/I2V/R2V 模板，填入已保存提示词、时长和画幅；首尾帧和多模态把素材放进 ZIP 的 `input`。官方 Turbo 时文生/首尾帧用 `minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors`（8步），多模态用 `minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors`（4步）。没有提示词的分片跳过。接口出片不变。

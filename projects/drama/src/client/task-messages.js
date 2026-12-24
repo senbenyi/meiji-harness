@@ -136,11 +136,9 @@ export function mountTaskMessages({ document = globalThis.document, getSessionId
               if (action === 'stop') return
               const key = `${group.id}:${action}`
               if (!requests.has(key)) requests.set(key, globalThis.crypto.randomUUID())
-              const endpoint = { script_revision: 'script-optimization', shot_design: 'shots', scene_extraction: 'scenes', group_setting: 'groups', character_extraction: 'characters', costume_image: 'costume-images', scene_image: 'scene-images' }[group.context.node_type]
-              if (!endpoint) throw new Error('此任务不支持重试')
-              const response = await fetcher(`/api/drama/${endpoint}?session_id=${encodeURIComponent(id)}`, {
+              const response = await fetcher(`/api/drama/production-tasks/${encodeURIComponent(group.id)}/retry?session_id=${encodeURIComponent(id)}`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Drama-Request': '1' },
-                body: JSON.stringify({ instruction: group.goal || group.name, retry_of: group.id, retry_action: action, request_id: requests.get(key) }),
+                body: JSON.stringify({ action, request_id: requests.get(key) }),
               })
               const data = await response.json()
               if (!response.ok) throw new Error(data.message || '提交失败')

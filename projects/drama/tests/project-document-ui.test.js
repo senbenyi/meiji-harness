@@ -687,3 +687,18 @@ test('视频提示词导出链接：没有提示词时不显示，单集只有�
  assert.deepEqual(links().map(a=>a.textContent),['导出本集提示词 TXT','导出全部提示词 TXT']);assert.equal(new URL(links()[0].href,'http://x').searchParams.get('unit_id'),episode.id)
  root.querySelectorAll('.production-episode-tabs [role=tab]')[1].click();assert.deepEqual(links().map(a=>a.textContent),['导出全部提示词 TXT'],'本集没有提示词时只保留全部')
 })
+
+test('视频提示词可导出 ComfyUI：没有提示词时不显示，LoRA 默认官方 Turbo，切换后链接跟着变',t=>{
+ const {root}=fixture(t),links=()=>[...root.querySelectorAll('.production-comfy-export a')],show=p=>createProjectDocumentView(root,{project:p,sessionId:'session',state:{documentStage:'video_prompt'},request:async()=>({body:'正文',characters:2,end:2})})
+ const p=shotListProject(),shot=p.shot_design.shots[0],episode=p.script_adaptation.data.episodes[0]
+ p.script_adaptation.data.episodes=[episode];let view=show(p);assert.equal(links().length,0);view.dispose()
+ p.clip_arrangement.clips=[{id:'clip_one',sequence:1,mode:'text',duration_seconds:8,first_image_id:null,last_image_id:null,sources:[{shot_id:shot.id,beat_ids:shot.beats.map(b=>b.id)}]}]
+ p.video_prompt.items=[{id:'prompt_one',clip_id:'clip_one',mode:'text',revision:1,prompt_ref:'artifacts/prompt_one.txt',reference_images:[],voice_references:[]}]
+ view=show(p);assert.equal(root.querySelector('.production-comfy-export select').value,'turbo');assert.deepEqual(links().map(a=>[a.textContent,new URL(a.href,'http://x').searchParams.get('lora')]),[['导出全部 ComfyUI','turbo']]);view.dispose()
+ p.script_adaptation.data.episodes=[episode,{...structuredClone(episode),id:'episode_two',title:'集结'}]
+ view=show(p);t.after(()=>view.dispose())
+ assert.deepEqual(links().map(a=>a.textContent),['导出本集 ComfyUI','导出全部 ComfyUI']);assert.equal(new URL(links()[0].href,'http://x').searchParams.get('unit_id'),episode.id)
+ const select=root.querySelector('.production-comfy-export select');select.value='none';select.dispatchEvent(new root.ownerDocument.defaultView.Event('change'))
+ assert.equal(new URL(links()[0].href,'http://x').searchParams.get('lora'),'none')
+ root.querySelectorAll('.production-episode-tabs [role=tab]')[1].click();assert.deepEqual(links().map(a=>a.textContent),['导出全部 ComfyUI'],'本集没有提示词时只保留全部')
+})

@@ -37,12 +37,10 @@ export function mount(root, { getSessionId = currentSessionId, fetcher = globalT
   nav.append(library, settings)
   header.append(heading, nav)
   root.append(header, content, status)
-  let session, stream, deletingSession = null, version = 0, disposed = false, switching = null, project = null, scriptExecution = null, summaryExecution = null, page = 'home', modelSettings = null, modelOptions = null, settingsTicket = 0
+  let session, stream, deletingSession = null, version = 0, disposed = false, switching = null, project = null, page = 'home', modelSettings = null, modelOptions = null, settingsTicket = 0
   let settingsReturnPage = 'home', libraryReturnPage = 'home', disposeLibrary, recordView
   const libraryState = { tab: 'assets', category: 'scripts' }
   let projectView, projectViewId, sessionReady = false, eventCursor = null
-  let shotExecution = null, sceneExecution = null, groupExecution = null, characterExecution = null, imageExecution = null, sceneImageExecution = null
-  let storyExecution = null
   const projectStates = new Map()
   let executionStates = {}
   const clearProject = () => { projectView?.dispose(); projectView = null; projectViewId = null }
@@ -217,11 +215,11 @@ export function mount(root, { getSessionId = currentSessionId, fetcher = globalT
       content.append(empty)
       return
     }
-    if (projectView) { projectView.update(project, { executionStates, scriptExecution, summaryExecution, storyExecution, shotExecution, sceneExecution, groupExecution, characterExecution, imageExecution, sceneImageExecution }); return }
+    if (projectView) { projectView.update(project, { executionStates }); return }
     const ownerSession = session, projectId = project.basic_info.id
     projectViewId = projectId
     if (!projectStates.has(projectId)) projectStates.set(projectId, {})
-    projectView = createProjectView(content, { project, executionStates, sessionId:ownerSession, scriptExecution, summaryExecution, storyExecution, shotExecution, sceneExecution, groupExecution, characterExecution, imageExecution, sceneImageExecution, request: (path, options) => request(path, options, ownerSession), dialogRoot: root, state: projectStates.get(projectId),
+    projectView = createProjectView(content, { project, executionStates, sessionId:ownerSession, request: (path, options) => request(path, options, ownerSession), dialogRoot: root, state: projectStates.get(projectId),
       refresh: () => { void refresh().catch(report) },
       remove: async () => {
         if (disposed || session !== ownerSession || getSessionId() !== ownerSession || project?.basic_info.id !== projectId) throw new Error('会话已切换，请重新打开短剧')
@@ -284,14 +282,6 @@ export function mount(root, { getSessionId = currentSessionId, fetcher = globalT
     sessionReady = true
     project = snapshot.project
     executionStates = snapshot.execution_states || {}
-    scriptExecution = snapshot.script_execution || null
-    storyExecution = snapshot.story_execution || null
-    shotExecution = snapshot.shot_execution || null
-    sceneExecution = snapshot.scene_execution || null
-    groupExecution = snapshot.group_execution || null
-    characterExecution = snapshot.character_execution || null; imageExecution = snapshot.image_execution || null
-    sceneImageExecution = snapshot.scene_image_execution || null
-    summaryExecution = snapshot.original_summary_execution || null
     if (!['settings', 'library', 'http', 'tasks'].includes(page)) page = project ? 'project' : 'home'
     if (recordView && ['http', 'tasks'].includes(page)) await recordView.refresh()
     else paint()
@@ -326,7 +316,6 @@ export function mount(root, { getSessionId = currentSessionId, fetcher = globalT
     clearProject()
     deletingSession = null
     project = null
-    scriptExecution = summaryExecution = null
     session = next
     sessionReady = false
     eventCursor = null

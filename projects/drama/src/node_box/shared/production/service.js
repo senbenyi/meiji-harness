@@ -2,6 +2,7 @@ import {assertUpstreamFresh,clearStale} from '../../../drama_runtime/stale.js'
 import {clipEpisodeId} from '../../clip_arrangement/runtime/pipeline.js'
 import {readScript,scriptText} from '../../../shared/text/script.js'
 import {promptsText,promptsFileName} from '../../video_prompt/runtime/export.js'
+import {comfyExport} from '../../video_prompt/runtime/comfy_export.js'
 import {projectNodeStates} from '../../../shared/production/production_stages.js'
 import {nodeBoxes,manualStage} from '../../registry.js'
 import {MemoryMaintenance} from '../../../memory/maintenance.js'
@@ -23,7 +24,7 @@ export class ProductionService {
     // 服务重启：恢复前记下被中断的生产任务；图片/视频任务随后自动续接，文本任务保持“执行中断”。
     const interrupted=this.recoverInterrupted()
     this.ready=this.recoverProjections()
-    this.resumed=this.ready.then(()=>this.resumeInterrupted(interrupted))
+    this.resumed=this.ready.then(()=>this.resumeInterrupted(interrupted)).catch(error=>{console.warn(`[drama] 启动恢复失败: ${error.message}`);return []})
   }
   /** 找出每个短剧最后一个生产任务中被中断的：进程崩溃留下的执行中任务，或正常关停时被任务管理器取消的任务。随后把执行中任务标为中断。 */
   recoverInterrupted(){
@@ -48,10 +49,11 @@ export class ProductionService {
   async recoverProjections(){
     const tasks=this.projects.records.tasks.store.read(this.projects.records.scope).tasks.filter(task=>task.metadata?.production&&nodeBoxes[task.node_type]&&terminal(task.task_status)),latest=new Map()
     for(const task of tasks){const key=task.metadata.project_id+':'+task.node_type;if(!latest.has(key)||latest.get(key).queue_order<task.queue_order)latest.set(key,task)}
-    for(const task of latest.values())try{const detail=this.projects.records.tasks.detail(this.projects.records.scope,task.group_id);await this.projects.documents.mutate(task.metadata.project_id,p=>{if(projectNodeStates(p)[task.node_type].status==='partial'){projectNodeStates(p)[task.node_type].status='draft';projectNodeStates(p)[task.node_type].reason=detail.reason||'上次执行中断，可从检查点继续'}return p})}catch(error){if(error.code!=='ENOENT')throw error}
+    for(const task of latest.values())try{const detail=this.projects.records.tasks.detail(this.projects.records.scope,task.group_id);await this.projects.documents.mutate(task.metadata.project_id,p=>{if(projectNodeStates(p)[task.node_type].status==='partial'){projectNodeStates(p)[task.node_type].status='draft';projectNodeStates(p)[task.node_type].reason=detail.reason||'上次执行中断，可从检查点继续'}return p})}catch(error){if(error.code!=='ENOENT')console.warn(`[drama] 启动时跳过无法恢复的短剧 ${task.metadata.project_id}: ${error.message}`)}
   }
   async exportScript(project){if(!project.script_adaptation.data.episodes.length)throw new TypeError('尚无集剧本');return scriptText(await readScript(this.projects.documents,project))}
   async exportPrompts(project,episodeId){return {name:promptsFileName(project,episodeId),text:await promptsText(this.projects.documents,project,episodeId)}}
+  async exportComfy(project,episodeId,lora){return comfyExport({documents:this.projects.documents,images:this.images,project,episodeId,lora})}
   executorFor(stage){const executor=this.executors.get(stage);if(!executor)throw new TypeError(`未知制作步骤：${stage}`);return executor}
   plan(task){return task.metadata.production?this.executorFor(task.node_type).plan(task):[{kind:task.action,name:task.name,executor:'program'}]}
   notify(task){this.projects.emit('updated',{project_id:task.metadata.project_id,session_ids:[task.metadata.session_id]})}
@@ -114,6 +116,25 @@ export class ProductionService {
       await projects.showPanelTaskStart?.(groupId)
     }
     return {group_id:groupId,status:projects.records.tasks.detail(projects.records.scope,groupId).status}
+  }
+  /** 失败卡片的用户选择：continue沿用原任务检查点和审核意见；regenerate按原任务范围重做。 */
+  async retry(groupId,action,{sessionId,projectId,requestId}){
+    if(!['continue','regenerate'].includes(action))throw new TypeError('重试方式无效')
+    const {tasks,scope}=this.projects.records,project=await this.projects.context(sessionId,projectId),detail=tasks.detail(scope,groupId),task=detail?.tasks[0]
+    if(!task?.metadata.production)throw new TypeError('此任务不支持重试，请在短剧面板重新执行')
+    if(task.metadata.project_id!==project.basic_info.id)throw new TypeError('任务不属于当前短剧')
+    if(!['failed','rejected'].includes(detail.status))throw new TypeError('只有失败或审核未通过的任务可以重试')
+    const stage=task.node_type,instruction=task.metadata.instruction,context={sessionId,projectId:project.basic_info.id,requestId,source:'ui'}
+    if(action==='continue')return this.run(stage,{resume_of:groupId,instruction},context)
+    // 续接任务只记录resume_of，执行范围取最初的任务。
+    let origin=task;for(const seen=new Set();origin.metadata.options?.resume_of&&!seen.has(origin.id);){seen.add(origin.id);const previous=tasks.detail(scope,origin.metadata.options.resume_of)?.tasks[0];if(!previous)throw new TypeError('找不到最初的任务，请在短剧面板重新执行');origin=previous}
+    const {instruction:_instruction,...options}=origin.metadata.options||{}
+    if(textStages.includes(stage)){
+      delete options.revise;delete options.review
+      // 剧本改编指定单集时不支持重新生成，按原意见修改该集。
+      if(stage==='script_adaptation'&&options.unit_id&&options.unit_id!=='script'){delete options.regenerate;options.revise=true}else options.regenerate=true
+    }
+    return this.run(stage,{...options,instruction},context)
   }
   async complete(groupId){
     const {projects}=this,detail=await projects.wait(groupId),task=detail.tasks[0]

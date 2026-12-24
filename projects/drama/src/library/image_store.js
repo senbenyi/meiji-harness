@@ -1,5 +1,5 @@
 import {DatabaseSync} from 'node:sqlite'
-import {mkdir, readFile, writeFile, rm, stat} from 'node:fs/promises'
+import {mkdir, readFile, writeFile, stat} from 'node:fs/promises'
 import {mkdirSync} from 'node:fs'
 import {join} from 'node:path'
 import {randomUUID} from 'node:crypto'

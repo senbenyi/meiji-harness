@@ -309,7 +309,7 @@ for (const action of ['continue', 'regenerate', 'stop']) test(`审核失败卡�
   const controls = [...failure.querySelectorAll('button')], control = controls.find(button => button.textContent === label)
   assert.ok(control); control.click(); control.click(); await tick()
   if (action === 'stop') { assert.equal(posts.length, 0); assert.match(failure.textContent, /已停止后续处理，已保存结果保留/); return }
-  assert.equal(posts.length, 1); assert.equal(posts[0].body.retry_action, action); assert.equal(posts[0].body.retry_of, 'g')
+  assert.equal(posts.length, 1); assert.equal(posts[0].body.action, action); assert.match(posts[0].url, /^\/api\/drama\/production-tasks\/g\/retry\?session_id=/)
   assert.ok(posts[0].body.request_id); assert.ok(control.disabled)
   release(); await tick(); assert.match(failure.textContent, /已提交/)
 })

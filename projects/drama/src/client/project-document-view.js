@@ -204,6 +204,12 @@ export function createProjectDocumentView(root,{project:initial,executionStates:
    const row=element('div','','production-prompt-export'),link=(text,unitId)=>{const a=element('a',text);a.href='/api/drama/production-prompts?'+new URLSearchParams({session_id:sessionId||'',...(unitId?{unit_id:unitId}:{})});a.download='';return a}
    if(episode&&scriptEpisodes.length>1&&rows.length)row.append(link('导出本集提示词 TXT',episode.id))
    row.append(link('导出全部提示词 TXT'));section.append(row)
+   const comfy=element('div','','production-comfy-export'),lora=element('select'),comfyLink=(text,unitId)=>{const a=element('a',text);a.dataset.unitId=unitId||'';a.download='';return a}
+   lora.setAttribute('aria-label','导出 LoRA');for(const [value,label] of [['turbo','官方 Turbo LoRA'],['none','不使用 LoRA']]){const option=element('option',label);option.value=value;lora.append(option)}
+   const paintComfy=()=>{for(const a of comfy.querySelectorAll('a'))a.href='/api/drama/production-comfy?'+new URLSearchParams({session_id:sessionId||'',lora:lora.value,...(a.dataset.unitId?{unit_id:a.dataset.unitId}:{})})}
+   lora.addEventListener('change',paintComfy);comfy.append(lora)
+   if(episode&&scriptEpisodes.length>1&&rows.length)comfy.append(comfyLink('导出本集 ComfyUI',episode.id))
+   comfy.append(comfyLink('导出全部 ComfyUI'));paintComfy();section.append(comfy)
   }
   if(stage.id!=='source_analysis'&&!Array.isArray(product))for(const [key,ref]of Object.entries(product))if(key.endsWith('_ref')&&typeof ref==='string')rows.push({title:({coverage_ref:'覆盖报告'})[key]||key,[key]:ref})
   if(!['shot_design','script_adaptation','asset_design'].includes(stage.id)&&!rows.length)section.append(element('p',stage.id==='project'?'尚未导入原稿，请从本地或素材库导入。':`暂无${stage.title}产物；支持人工创建和编辑。`,stage.id==='project'?'production-source-empty':'production-empty'))
