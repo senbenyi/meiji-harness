@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { EventEmitter } from 'node:events'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -118,4 +119,17 @@ test('会话与文本模型声明官方上下文窗口与单次输出上限', as
   assert.deepEqual(modelLimits('text', 'qwen-local'), { contextWindow: 65_536, maxOutputTokens: 32_768 })
   assert.deepEqual(modelLimits('session', 'qwen-local'), { contextWindow: 65_536, maxOutputTokens: 32_768 })
   assert.equal(modelLimits('text', 'unknown'), null)
+})
+
+test('面板实时连接收到不带session_ids的记忆更新事件时不抛错，并按短剧归属转发', async t => {
+  const { root } = await fixture(t), tool = Object.assign(new EventEmitter(), { root, sessionInProject: (_session, project) => project === 'p1' })
+  const handler = createProjectHttpHandler(tool, { authorize: () => null }), server = createServer(handler)
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)) })
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/drama/events?session_id=s1`), reader = response.body.getReader()
+  await reader.read()
+  assert.doesNotThrow(() => { tool.emit('updated', { project_id: 'p2', memory_scope: 'project' }); tool.emit('updated', { project_id: 'p1', memory_scope: 'project' }) })
+  const text = new TextDecoder().decode((await reader.read()).value)
+  assert.match(text, /"project_id":"p1"/); assert.doesNotMatch(text, /p2/)
+  await reader.cancel()
 })

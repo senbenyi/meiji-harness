@@ -3,7 +3,7 @@ import { taskHistoryPresentation } from './ui/task-presentation.js'
 import { createTaskHistory } from '@agent-modules/task/ui'
 import { createHttpHistory } from '@agent-modules/http-client/ui'
 import { element } from './ui/panel-dom.js'
-import {projectDialog} from '../node_box/project/ui/panel/project-forms.js'
+import {projectDialog,renderScriptWriter,newScriptDraft} from '../node_box/project/ui/panel/project-forms.js'
 import { renderLibrary } from './ui/library-ui.js'
 import {createProjectDocumentView as createProjectView} from './project-document-view.js'
 import { renderSettings, renderModelSettings } from './ui/settings-ui.js'
@@ -39,6 +39,7 @@ export function mount(root, { getSessionId = currentSessionId, fetcher = globalT
   root.append(header, content, status)
   let session, stream, deletingSession = null, version = 0, disposed = false, switching = null, project = null, page = 'home', modelSettings = null, modelOptions = null, settingsTicket = 0
   let settingsReturnPage = 'home', libraryReturnPage = 'home', disposeLibrary, recordView
+  let disposeWriter = null, scriptDraft = newScriptDraft()
   const libraryState = { tab: 'assets', category: 'scripts' }
   let projectView, projectViewId, sessionReady = false, eventCursor = null
   const projectStates = new Map()
@@ -99,22 +100,29 @@ export function mount(root, { getSessionId = currentSessionId, fetcher = globalT
     void startSession()
   }
   root.ownerDocument.addEventListener('click', newSessionClick, true)
+  const createProject = async (fields, requestId) => {
+    const result = await request('projects', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Drama-Request': '1' },
+      body: JSON.stringify({ fields, request_id: requestId }),
+    })
+    page = 'project'
+    if (result.session_id !== session) { activate(result.session_id); return }
+    await refresh()
+  }
   const openCreate = () => {
     const existing = root.querySelector('#create-project')
     if (existing) return existing
     const requestId = crypto.randomUUID()
-    return projectDialog(root, async fields => {
-      const result = await request('projects', {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Drama-Request': '1' },
-        body: JSON.stringify({ fields, request_id: requestId }),
-      })
-      page = 'project'
-      if (result.session_id !== session) { activate(result.session_id); return }
-      await refresh()
-    }, {
+    return projectDialog(root, fields => createProject(fields, requestId), {
       maxScriptBytes:24*1024*1024,
       listScripts: async () => (await request('library')).assets,
       readScript: async id => (await request(`library/scripts/${encodeURIComponent(id)}`)).body,
+      writeScript: values => {
+        // 有未保存的草稿或正在创作时原样恢复，否则带入弹窗里已填的内容。
+        if (!scriptDraft.draft_id && !scriptDraft.written) Object.assign(scriptDraft, values)
+        page = 'script'
+        paint()
+      },
     })
   }
   const saveSettings = async patch => {
@@ -122,6 +130,10 @@ export function mount(root, { getSessionId = currentSessionId, fetcher = globalT
     modelSettings = result.settings
   }
   const paint = () => {
+    // 创作页自己维护输入与进度，实时更新不重建页面。
+    if (page === 'script' && disposeWriter) return
+    disposeWriter?.()
+    disposeWriter = null
     if (page !== 'project' || !project || projectViewId !== project.basic_info.id) clearProject()
     disposeLibrary?.()
     disposeLibrary = null
@@ -150,15 +162,22 @@ export function mount(root, { getSessionId = currentSessionId, fetcher = globalT
       const settingsPage = renderSettings(content, {
         settings: modelSettings,
         saveSettings,
-        back: () => { page = ['library', 'http', 'tasks'].includes(settingsReturnPage) ? settingsReturnPage : project ? 'project' : 'home'; paint() },
+        back: () => { page = ['library', 'http', 'tasks', 'script'].includes(settingsReturnPage) ? settingsReturnPage : project ? 'project' : 'home'; paint() },
       })
       if (modelSettings) renderModelSettings(settingsPage, { settings: modelSettings, modelOptions, saveSettings, titles: { session: '主 Agent' } })
+      return
+    }
+    if (page === 'script') {
+      disposeWriter = renderScriptWriter(content, { state: scriptDraft, request,
+        back: () => { page = project ? 'project' : 'home'; paint() },
+        createProject: async (fields, requestId) => { await createProject(fields, requestId); scriptDraft = newScriptDraft() },
+      })
       return
     }
     if (page === 'library') {
       if (!status.querySelector('button') && status.textContent.includes('短剧已删除')) status.replaceChildren()
       disposeLibrary = renderLibrary(content, { state: libraryState, request, back: () => {
-        page = ['settings', 'http', 'tasks'].includes(libraryReturnPage) ? libraryReturnPage : project ? 'project' : 'home'
+        page = ['settings', 'http', 'tasks', 'script'].includes(libraryReturnPage) ? libraryReturnPage : project ? 'project' : 'home'
         paint()
       }, openProject: id => {
         page = 'project'
@@ -272,7 +291,7 @@ export function mount(root, { getSessionId = currentSessionId, fetcher = globalT
     if (!session) {
       project = null
       status.textContent = starting ? '正在准备会话…' : '开始会话后即可创建短剧'
-      if (!['settings', 'library', 'http', 'tasks'].includes(page)) page = 'home'
+      if (!['settings', 'library', 'http', 'tasks', 'script'].includes(page)) page = 'home'
       paint()
       return
     }
@@ -282,7 +301,7 @@ export function mount(root, { getSessionId = currentSessionId, fetcher = globalT
     sessionReady = true
     project = snapshot.project
     executionStates = snapshot.execution_states || {}
-    if (!['settings', 'library', 'http', 'tasks'].includes(page)) page = project ? 'project' : 'home'
+    if (!['settings', 'library', 'http', 'tasks', 'script'].includes(page)) page = project ? 'project' : 'home'
     if (recordView && ['http', 'tasks'].includes(page)) await recordView.refresh()
     else paint()
     syncEvents()
@@ -354,5 +373,5 @@ export function mount(root, { getSessionId = currentSessionId, fetcher = globalT
   }
   follow()
   const timer = setInterval(follow, 500)
-  return { refresh, dispose() { disposed = true; version++; root.ownerDocument.removeEventListener('click', newSessionClick, true); clearInterval(timer); stream?.close(); disposeLibrary?.(); recordView?.dispose(); clearProject(); root.replaceChildren() } }
+  return { refresh, dispose() { disposed = true; version++; root.ownerDocument.removeEventListener('click', newSessionClick, true); clearInterval(timer); stream?.close(); disposeLibrary?.(); disposeWriter?.(); recordView?.dispose(); clearProject(); root.replaceChildren() } }
 }

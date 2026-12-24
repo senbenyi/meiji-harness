@@ -48,6 +48,8 @@ export function nodeDataFormats(stage){
   if(target.episode)result.episode={type:'json',schema:writableSchema(source.properties[target.episode].items)}
   // 模型只写每个节拍的画面描述（beats按程序给出的beat_plan逐段），结构、对白和声音由程序组装成H3字段。
   if(stage==='video_prompt')result.episode={type:'json',schema:object({prompts:array(object({clip_number:integer,prompt:object({beats:array({type:'string'})})}))})}
+  // 按集执行时已有资产默认保留原定义，要改写的由模型列名；可省略。
+  if(stage==='asset_design')for(const key of ['generate','revise'])result[key].schema.properties.updated_assets={...array({type:'string',minLength:1}),description:'只在按集执行、且用户要求或审核意见要改已有资产时填写：要改写的已有资产名称。'}
   if(target.partialArray){
     const item=data.properties[target.partialArray].items,name=target.partialArray.replace(/s$/,''),position=name+'_number'
     const kept=Object.fromEntries(Object.entries(data.properties).filter(([key])=>key!==target.partialArray))

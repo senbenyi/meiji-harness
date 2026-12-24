@@ -12,11 +12,22 @@ import {projectStages,stageProduct,hasTextProduct} from '../../../shared/product
 import {ImageStore} from '../../../library/image_store.js'
 import {createProductionExecutors} from './executor_registry.js'
 import {readJSON} from './execution_support.js'
+import {stageLane,isMediaTask} from '../../../shared/production/production_stages.js'
 import {defaultRuleBook,freezeRuleSet,frozenRules,textStages} from '../agent/rules.js'
 import {freezeTaskBasis} from '../agent/task_basis.js'
 import {requestIdentity} from '../../../drama_runtime/request-identity.js'
 const terminal=status=>!['queued','running'].includes(status)
 const queueableStages=['asset_preparation','video_render']
+const stageTitle=stage=>projectStages.find(row=>row.id===stage)?.title||stage
+const taskKey=task=>`${task.metadata.project_id}:${stageLane(task.node_type)}`
+/** 两个任务覆盖的集是否重叠；null表示全部集。 */
+const overlaps=(a,b)=>!a||!b||a.some(id=>b.includes(id))
+/** 任务覆盖的集，null表示全部集：指定集为该集，指定分片为它所在的集；视频未指定时为已有分片的集。 */
+function targetEpisodes(project,stage,options){
+  const unit=options.unit_id&&options.unit_id!=='script'?options.unit_id:null,clips=project.clip_arrangement.clips,clip=unit&&clips.find(row=>row.id===unit)
+  const ids=clip?[clipEpisodeId(project,clip)]:unit?[unit]:stage==='video_render'?[...new Set(clips.map(row=>clipEpisodeId(project,row)))]:[]
+  return ids.length&&ids.every(id=>project.script_adaptation.data.episodes.some(row=>row.id===id))?ids:null
+}
 export class ProductionService {
   constructor({projects,models,textClient=modelClient,mediaClient=modelClient,images=new ImageStore(projects.root),textBudget={}}){
     Object.assign(this,{projects,models,textClient,mediaClient,images,textBudget});this.executors=createProductionExecutors(this);this.pending=new Map();projects.production=this;projects.documents.validateImages=document=>images.validate(document)
@@ -26,22 +37,25 @@ export class ProductionService {
     this.ready=this.recoverProjections()
     this.resumed=this.ready.then(()=>this.resumeInterrupted(interrupted)).catch(error=>{console.warn(`[drama] 启动恢复失败: ${error.message}`);return []})
   }
-  /** 找出每个短剧最后一个生产任务中被中断的：进程崩溃留下的执行中任务，或正常关停时被任务管理器取消的任务。随后把执行中任务标为中断。 */
+  /** 找出每个短剧（图片、视频、文本等各通道分开算）最后一个已开始的生产任务中被中断的：进程崩溃留下的执行中任务，或正常关停时被任务管理器取消的任务。随后把执行中任务标为中断。 */
   recoverInterrupted(){
-    const {records}=this.projects,latest=new Map()
-    for(const task of records.tasks.store.read(records.scope,{steps:false}).tasks){if(!task.metadata?.production)continue;const previous=latest.get(task.metadata.project_id);if(!previous||task.queue_order>previous.queue_order)latest.set(task.metadata.project_id,task)}
-    const interrupted=[...latest.values()].filter(task=>task.task_status==='running'||task.task_status==='cancelled'&&task.end_reason==='任务管理器关闭')
+    const {records}=this.projects,latest=new Map(),tasks=records.tasks.store.read(records.scope,{steps:false}).tasks.filter(task=>task.metadata?.production)
+    // 还在排队的任务会自动继续，不能让它们挡住排在前面、执行中断的那一个。
+    for(const task of tasks.filter(row=>row.task_status!=='queued')){const key=taskKey(task),previous=latest.get(key);if(!previous||task.queue_order>previous.queue_order)latest.set(key,task)}
+    // 关停之后用户又提交过其他制作任务的，视为已继续往下做，不再续接旧任务。
+    const superseded=task=>tasks.some(row=>row.task_status!=='queued'&&row.metadata.project_id===task.metadata.project_id&&row.queue_order>task.queue_order&&row.created_at>task.ended_at)
+    const interrupted=[...latest.values()].filter(task=>task.task_status==='running'||task.task_status==='cancelled'&&task.end_reason==='任务管理器关闭'&&!superseded(task))
     records.tasks.recover(records.scope)
     return interrupted
   }
-  /** 每个短剧只续接最后一个被中断的任务，且仅限图片/视频：沿用原清单和请求号，远端按同一请求号领取结果，不重新提交。 */
+  /** 每个短剧的图片任务和视频任务各只续接最后一个被中断的：沿用原清单和请求号，远端按同一请求号领取结果，不重新提交。 */
   async resumeInterrupted(tasks){
     const latest=new Map(),results=[]
-    for(const task of tasks){const previous=latest.get(task.metadata.project_id);if(!previous||task.queue_order>previous.queue_order)latest.set(task.metadata.project_id,task)}
+    for(const task of tasks){const key=taskKey(task),previous=latest.get(key);if(!previous||task.queue_order>previous.queue_order)latest.set(key,task)}
     for(const task of latest.values()){
       if(!queueableStages.includes(task.node_type))continue
       const {resume_of:_resume,instruction:_instruction,...options}=task.metadata.options||{}
-      try{results.push(await this.run(task.node_type,{...options,resume_of:task.group_id,instruction:task.metadata.instruction},{sessionId:task.metadata.session_id,projectId:task.metadata.project_id,requestId:`auto-resume:${task.group_id}`,source:task.source||'ui'}))}
+      try{results.push(await this.run(task.node_type,{...options,resume_of:task.group_id,instruction:task.metadata.instruction},{sessionId:task.metadata.session_id,projectId:task.metadata.project_id,requestId:`auto-resume:${task.group_id}`,source:task.source||'ui',interrupted:true}))}
       catch(error){console.warn(`[drama] 自动续接中断任务失败 ${task.group_id}: ${error.message}`)}
     }
     return results
@@ -73,27 +87,55 @@ export class ProductionService {
     return this.rules(next,stage)
    })
   }
+  /** 续接任务只记录resume_of；沿续接链找到最初的任务，找不到时返回null。 */
+  originTask(task){
+    const {tasks,scope}=this.projects.records
+    let origin=task;for(const seen=new Set();origin?.metadata.options?.resume_of&&!seen.has(origin.id);){seen.add(origin.id);origin=tasks.detail(scope,origin.metadata.options.resume_of)?.tasks[0]}
+    return origin||null
+  }
+  /** 提交前检查与执行中任务的关系：文本、图片、视频、导出互不等待；文本任务之间一次一个；正在生成视频的集不能同时改它的上游内容。 */
+  assertRunnable(project,stage,{episodes,operation}){
+    const conflict=message=>{throw Object.assign(new Error(message),{code:'PROJECT_ACTIVE'})}
+    const numbers=ids=>{const all=project.script_adaptation.data.episodes.map(row=>row.id);return ids?`第${ids.map(id=>all.indexOf(id)+1).join('、')}集`:'全部集'}
+    for(const {task} of this.projects.activeExecutions(project.basic_info.id)){
+      if(!task.metadata.production)conflict('短剧已有执行任务')
+      const other=task.node_type,theirs=task.metadata.episode_ids||null
+      if(other===stage&&queueableStages.includes(stage))continue
+      if(other===stage||!stageLane(stage)&&!stageLane(other))conflict('短剧已有执行任务')
+      if(other==='video_render'&&!stageLane(stage)&&overlaps(episodes,theirs)){
+        // 整部剧本的修改和审核可以进行：正在生成视频的集由程序保证不变。
+        if(stage==='script_adaptation'&&!episodes&&['revise','review'].includes(operation))continue
+        conflict(`${numbers(theirs)}正在生成视频，不能同时执行这一集的“${stageTitle(stage)}”；其他集可以指定集单独执行`)
+      }
+      if(stage==='video_render'&&!stageLane(other)&&overlaps(episodes,theirs))conflict(`“${stageTitle(other)}”正在处理${numbers(theirs)}，完成后才能生成${numbers(episodes)}的视频`)
+    }
+  }
   async run(stage,input={},context={}){
     await this.ready
     const {projects}=this,{sessionId,projectId,requestId=randomUUID(),source='ui'}=context
     if(!projectStages.some(s=>s.id===stage&&s.id!=='project'))throw new TypeError('未知制作步骤')
     const groupId=requestIdentity(['production',sessionId,requestId]),options={...input};if(typeof options.instruction!=='string'&&options.instruction!==undefined)throw new TypeError('意见必须为文本');if((options.instruction||'').length>10000)throw new TypeError('意见最多10000字符')
     if(stage==='script_adaptation'&&source==='conversation'&&(typeof context.userRequest!=='string'||context.userRequest.length>10000))throw new TypeError('会话用户需求必须为文本且最多10000字符')
-    if(!options.resume_of&&!projects.records.tasks.detail(projects.records.scope,groupId)&&['asset_design','shot_design','video_prompt','asset_preparation','video_render'].includes(stage)){const project=await projects.context(sessionId,projectId);if(!projects.activeExecution(project.basic_info.id))await this.memoryMaintenance.ensure(stage,{sessionId,projectId:project.basic_info.id})}
+    await this.memoryMaintenance.settled((await projects.context(sessionId,projectId)).basic_info.id,context.signal)
+    if(!options.resume_of&&!projects.records.tasks.detail(projects.records.scope,groupId)&&['asset_design','shot_design','video_prompt','asset_preparation','video_render'].includes(stage)){const project=await projects.context(sessionId,projectId);if(!projects.blockingExecution(project.basic_info.id))await this.memoryMaintenance.ensure(stage,{sessionId,projectId:project.basic_info.id})}
     await projects.writes.run(async()=>{
       const project=await projects.context(sessionId,projectId),id=project.basic_info.id,existing=projects.records.tasks.detail(projects.records.scope,groupId)
       if(existing){if(existing.tasks[0].metadata.project_id!==id||existing.tasks[0].node_type!==stage||JSON.stringify(existing.tasks[0].metadata.options)!==JSON.stringify(options))throw new TypeError('同一请求ID不能改变制作任务');return}
-      // 图片/视频任务执行中时，同阶段的新任务排在其后（同一scope串行执行，轮到时再按当时缺少的内容生成）；其他情况仍只允许一个任务。
-      {const busy=projects.activeExecutions?projects.activeExecutions(id):[projects.activeExecution(id)].filter(Boolean);if(busy.length&&!(queueableStages.includes(stage)&&busy.every(row=>row.task.node_type===stage)))throw Object.assign(new Error('短剧已有执行任务'),{code:'PROJECT_ACTIVE'})}
-      // 上一步已过期时不能以它为输入：指定集只看该集，指定分片看它所在的集，否则看全部集。
-      {const unit=options.unit_id&&options.unit_id!=='script'?options.unit_id:null,clip=unit&&project.clip_arrangement.clips.find(row=>row.id===unit);assertUpstreamFresh(project,stage,clip?clipEpisodeId(project,clip):unit)}
+      // 图片/视频任务执行中时，同阶段的新任务排在其后，轮到时再按当时缺少的内容生成。
+      const prior=options.resume_of?projects.records.tasks.detail(projects.records.scope,options.resume_of)?.tasks[0]:null
+      const episodes=prior?.metadata.episode_ids||targetEpisodes(project,stage,prior?this.originTask(prior)?.metadata.options||options:options)
+      this.assertRunnable(project,stage,{episodes,operation:stage==='script_adaptation'?prior?.metadata.operation||nodeBoxes[stage].pipeline.taskAction(project,options):null})
+      // 上一步已过期时不能以它为输入：指定集只看该集，指定分片看它所在的集，否则看全部集。重启后自动续接的视频沿用提交时的版本，不受之后变化影响。
+      if(!(context.interrupted&&stage==='video_render')){const unit=options.unit_id&&options.unit_id!=='script'?options.unit_id:null,clip=unit&&project.clip_arrangement.clips.find(row=>row.id===unit);assertUpstreamFresh(project,stage,clip?clipEpisodeId(project,clip):unit)}
       let instruction=stage==='script_adaptation'&&source==='conversation'?(options.instruction||''):options.instruction??projectNodeStates(project)[stage].opinion
-      const metadata={production:true,document_version:4,text_contract_version:stage==='script_adaptation'?2:stage==='shot_design'?6:stage==='asset_design'?1:stage==='video_prompt'?5:2,project_id:id,session_id:sessionId,source_session_id:sessionId,instruction,goal:stage==='script_adaptation'?'完整阅读原剧本，按用户要求改编成适合拍成视频的完整剧本':instruction||`执行${projectStages.find(s=>s.id===stage).title}`,options,source_revision_id:project.source.current_revision_id}
+      const metadata={production:true,document_version:4,text_contract_version:stage==='script_adaptation'?2:stage==='shot_design'?6:stage==='asset_design'?1:stage==='video_prompt'?5:2,project_id:id,session_id:sessionId,source_session_id:sessionId,instruction,episode_ids:episodes,goal:stage==='script_adaptation'?'完整阅读原剧本，按用户要求改编成适合拍成视频的完整剧本':instruction||`执行${projectStages.find(s=>s.id===stage).title}`,options,source_revision_id:project.source.current_revision_id}
       if(stage==='script_adaptation'){
         metadata.operation=nodeBoxes[stage].pipeline.taskAction(project,options)
         metadata.request_context=nodeBoxes[stage].pipeline.requestContext({projects,project,input:options,context,instruction})
         if(options.resume_of){const prior=projects.records.tasks.detail(projects.records.scope,options.resume_of)?.tasks[0];if(prior&&prior.node_type===stage&&prior.metadata.project_id===id){if(prior.metadata.request_context)metadata.request_context=prior.metadata.request_context;if(prior.metadata.operation)metadata.operation=prior.metadata.operation;metadata.goal=prior.metadata.goal;if(options.instruction===undefined)metadata.instruction=instruction=prior.metadata.instruction}}
       }
+      // 其他集正在写提示词时节点状态是执行中；本次视频的集在那之前已确认即可生成。
+      if(stage==='video_render'){const writing=projects.activeExecutions(id).find(({task})=>task.node_type==='video_prompt')?.task;if(writing)metadata.prompts_confirmed=projectNodeStates(await readJSON(projects,id,writing.metadata.snapshot_ref)).video_prompt.status==='confirmed'}
       if(options.resume_of){const previous=projects.records.tasks.detail(projects.records.scope,options.resume_of),task=previous?.tasks[0];if(!task||task.metadata.project_id!==id||task.node_type!==stage||!terminal(previous.status)||task.metadata.source_revision_id!==project.source.current_revision_id)throw new TypeError('续接任务不属于同短剧/阶段/来源版本');if(task.metadata.instruction!==instruction)throw new TypeError('续接时意见需保持原任务一致；更改目标请重新生成');if(['script_adaptation','asset_design','shot_design','video_prompt'].includes(stage)&&task.metadata.text_contract_version!==(stage==='script_adaptation'?2:stage==='shot_design'?6:stage==='asset_design'?1:stage==='video_prompt'?5:2))throw new TypeError('文本产物契约已更新，请重新生成');if(stage==='source_analysis'&&previous.steps.some(s=>['generate','review','revise'].includes(s.kind)))throw new TypeError('原著解析已改为程序执行，请重新执行本步骤');const priorSnapshot=await readJSON(projects,id,task.metadata.snapshot_ref);if(!task.metadata.rule_snapshot_ref&&JSON.stringify(projectNodeStates(priorSnapshot)[stage].rules)!==JSON.stringify(projectNodeStates(project)[stage].rules))throw new TypeError('规则已变化，请重新生成')
         if(task.metadata.memory_snapshot_ref)metadata.memory_snapshot_ref=task.metadata.memory_snapshot_ref
         if(task.metadata.rule_snapshot_ref)metadata.rule_snapshot_ref=task.metadata.rule_snapshot_ref
@@ -107,7 +149,7 @@ export class ProductionService {
       if(projectNodeStates(project)[stage].rules&&!metadata.rule_snapshot_ref)metadata.rule_snapshot_ref=await projects.documents.writeArtifact(id,JSON.stringify(textStages.includes(stage)?await freezeTaskBasis(stage,projectNodeStates(project)[stage].rules,this.textBudget):await frozenRules(stage,projectNodeStates(project)[stage].rules)),{extension:'json'})
       if(stage!=='script_adaptation'&&!metadata.memory_snapshot_ref)metadata.memory_snapshot_ref=await projects.documents.writeArtifact(id,JSON.stringify(await projects.memories.capture({sessionId,projectId:id},stage)),{extension:'json'})
       metadata.snapshot_ref=await projects.documents.writeArtifact(id,JSON.stringify(project),{extension:'json'})
-      projects.records.tasks.submit(projects.records.scope,{group:{id:groupId,name:projectStages.find(s=>s.id===stage).title,source,metadata:{project_id:id,notify_main:source==='ui'}},tasks:[{node_type:stage,action:options.resume_of?'continue':metadata.operation||(options.revise?'revise':options.review?'review':'generate'),name:projectStages.find(s=>s.id===stage).title,metadata}]})
+      projects.records.tasks.submit(projects.records.scope,{group:{id:groupId,name:projectStages.find(s=>s.id===stage).title,source,metadata:{project_id:id,notify_main:source==='ui'||context.background===true}},tasks:[{node_type:stage,action:options.resume_of?'continue':metadata.operation||(options.revise?'revise':options.review?'review':'generate'),name:projectStages.find(s=>s.id===stage).title,metadata}]})
       await projects.documents.mutate(id,p=>{projectNodeStates(p)[stage].status='partial';projectNodeStates(p)[stage].reason='任务已受理';projectNodeStates(p)[stage].opinion=instruction;return p})
     })
     if(!this.pending.has(groupId)){
@@ -127,7 +169,7 @@ export class ProductionService {
     const stage=task.node_type,instruction=task.metadata.instruction,context={sessionId,projectId:project.basic_info.id,requestId,source:'ui'}
     if(action==='continue')return this.run(stage,{resume_of:groupId,instruction},context)
     // 续接任务只记录resume_of，执行范围取最初的任务。
-    let origin=task;for(const seen=new Set();origin.metadata.options?.resume_of&&!seen.has(origin.id);){seen.add(origin.id);const previous=tasks.detail(scope,origin.metadata.options.resume_of)?.tasks[0];if(!previous)throw new TypeError('找不到最初的任务，请在短剧面板重新执行');origin=previous}
+    const origin=this.originTask(task);if(!origin)throw new TypeError('找不到最初的任务，请在短剧面板重新执行')
     const {instruction:_instruction,...options}=origin.metadata.options||{}
     if(textStages.includes(stage)){
       delete options.revise;delete options.review

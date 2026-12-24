@@ -1,6 +1,6 @@
 const PROJECT_ASPECT_RATIOS = ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'];
 import { element, showPanelDialog } from "../../../../client/ui/panel-dom.js";
-export function projectDialog(root, save, { listScripts, readScript, maxScriptBytes=1024*1024, project=null } = {}) {
+export function projectDialog(root, save, { listScripts, readScript, writeScript, maxScriptBytes=1024*1024, project=null } = {}) {
   const editing = !!project, info = project?.basic_info;
   const existingScript = project?.source?.revisions.find(row => row.id === project.source.current_revision_id);
   const dialog = element("dialog");
@@ -35,6 +35,7 @@ export function projectDialog(root, save, { listScripts, readScript, maxScriptBy
     row = element("div", "", "workflow-generation-row"),
     imp = element("button", "本地导入", "script-import"),
     choose = element("button", "素材库导入", "script-choose"),
+    write = element("button", "创作剧本", "script-write"),
     clear = element("button", editing ? "撤销替换" : "移除剧本", "script-clear"),
     file = element("input"),
     picker = element("select", "", "script-picker"),
@@ -46,9 +47,10 @@ export function projectDialog(root, save, { listScripts, readScript, maxScriptBy
   picker.id = editing ? "edit-project-script" : "project-script";
   picker.setAttribute("aria-label", "选择剧本");
   picker.hidden = clear.hidden = true;
-  for (const b of [imp, choose, clear]) b.type = "button";
+  for (const b of [imp, choose, write, clear]) b.type = "button";
   choose.hidden = !listScripts || !readScript;
-  row.append(imp, choose, clear);
+  write.hidden = !writeScript;
+  row.append(imp, choose, write, clear);
   scriptGroup.append(element("label", "剧本"), row, file, picker, selected);
   form.append(scriptGroup);
   const name = field("短剧标题", editing ? "edit-project-title" : "title", element("input"));
@@ -88,7 +90,7 @@ export function projectDialog(root, save, { listScripts, readScript, maxScriptBy
     head,
     element(
       "p",
-      editing ? "修改短剧信息；需要更换剧本时重新导入，保存后保留原稿历史。" : "选择创作模式，填写标题、画幅和单集时长；剧本模式需要导入剧本。",
+      editing ? "修改短剧信息；需要更换剧本时重新导入，保存后保留原稿历史。" : "选择创作模式，填写标题、画幅和单集时长；剧本模式可以导入已有剧本，也可以创作新剧本。",
     ),
     form,
   );
@@ -120,6 +122,11 @@ export function projectDialog(root, save, { listScripts, readScript, maxScriptBy
     picker.value = "";
   };
   imp.onclick = () => file.click();
+  write.onclick = () => {
+    const values = { title: name.value.trim(), aspect_ratio: aspect.value, episode_minutes: Number(minutes.value) };
+    dialog.close();
+    writeScript(values);
+  };
   file.onchange = async () => {
     const n = ++ticket;
     try {
@@ -192,4 +199,143 @@ export function projectDialog(root, save, { listScripts, readScript, maxScriptBy
   );
   showPanelDialog(dialog);
   return dialog;
+}
+
+export const newScriptDraft = () => ({ requirement: "", title: "", body: "", written: false, aspect_ratio: "16:9", episode_minutes: 3, draft_id: null, started_at: 0, saved: null, creation: null });
+
+/** 剧本创作页：state由外层持有，离开页面或切换页面后内容仍在；销毁只停止查询，不中断后台创作。 */
+export function renderScriptWriter(root, { state, request, createProject, back, confirm = message => root.ownerDocument.defaultView.confirm(message), pollMs = 2000 }) {
+  let alive = true, timer = null, starting = false, saving = false, failure = "";
+  const headers = { "Content-Type": "application/json", "X-Drama-Request": "1" };
+  const heading = element("div", "", "library-heading"), backButton = element("button", "←", "back");
+  backButton.type = "button";
+  backButton.setAttribute("aria-label", "返回上一页");
+  backButton.onclick = () => back();
+  heading.append(backButton, element("h2", "创作剧本"));
+  const form = element("form", "", "script-writer");
+  const field = (parent, text, key, input) => {
+    const label = element("label", text);
+    input.id = `script-writer-${key}`;
+    label.htmlFor = input.id;
+    input.value = String(state[key]);
+    input.oninput = () => { state[key] = input.type === "number" ? Number(input.value) : input.value; paint(); };
+    parent.append(label, input);
+    return input;
+  };
+  const requirement = field(form, "创作要求", "requirement", element("textarea"));
+  requirement.maxLength = 10000;
+  requirement.placeholder = "例如：古装悬疑，女主是仵作，查一桩连环案，结局反转；一共 3 集，对白精炼。";
+  const aspect = element("select");
+  for (const value of PROJECT_ASPECT_RATIOS) {
+    const option = element("option", value);
+    option.value = value;
+    aspect.append(option);
+  }
+  const options = element("div", "", "script-writer-options"), aspectCell = element("div"), minutesCell = element("div");
+  field(aspectCell, "画幅", "aspect_ratio", aspect);
+  const minutes = element("input");
+  minutes.type = "number"; minutes.min = 1; minutes.max = 30; minutes.step = 0.5;
+  field(minutesCell, "单集时长（分钟）", "episode_minutes", minutes);
+  options.append(aspectCell, minutesCell);
+  const actions = element("div", "", "workflow-generation-row"), generate = element("button", "", "primary script-generate"),
+    stop = element("button", "停止", "script-stop"), progress = element("p", "", "meta");
+  generate.type = stop.type = "button";
+  progress.setAttribute("role", "note");
+  actions.append(generate, stop);
+  const result = element("section", "", "script-writer-result");
+  const title = field(result, "短剧标题", "title", element("input"));
+  title.maxLength = 100;
+  const body = field(result, "剧本（可直接修改）", "body", element("textarea"));
+  body.className = "script-writer-body";
+  const save = element("button", "", "primary script-save");
+  save.type = "button";
+  result.append(save, element("p", "剧本会存入素材库，并用它创建短剧。", "meta"));
+  const error = element("div", "", "error");
+  error.setAttribute("role", "alert");
+  form.onsubmit = event => event.preventDefault();
+  form.append(options, actions, progress, result, error);
+  root.replaceChildren(heading, form);
+
+  const paint = () => {
+    const running = !!state.draft_id, busy = running || starting || saving;
+    for (const input of [requirement, aspect, minutes, title, body]) input.disabled = busy;
+    generate.disabled = busy || !state.requirement.trim();
+    generate.textContent = running || starting ? "正在创作…" : state.body ? "重新创作" : "开始创作";
+    stop.hidden = !running;
+    progress.hidden = !running;
+    if (running) progress.textContent = `已用 ${Math.max(0, Math.round((Date.now() - state.started_at) / 1000))} 秒，篇幅越长越久，可以先去别的页面。`;
+    result.hidden = !state.written || running;
+    save.disabled = busy || !state.title.trim() || !state.body.trim();
+    save.textContent = saving ? "正在保存并创建…" : "保存并创建短剧";
+    error.textContent = failure;
+  };
+  const poll = async () => {
+    const id = state.draft_id;
+    try {
+      const { draft } = await request(`library/script-drafts/${encodeURIComponent(id)}`);
+      if (!alive || state.draft_id !== id) return;
+      if (draft.status !== "running") {
+        state.draft_id = null;
+        if (draft.status === "completed") {
+          state.title = title.value = draft.title || state.title;
+          state.body = body.value = draft.body;
+          state.written = true;
+        } else if (draft.status === "failed") failure = `创作失败：${draft.error}`;
+      }
+    } catch (cause) {
+      if (!alive || state.draft_id !== id) return;
+      state.draft_id = null;
+      failure = cause.message;
+    }
+    paint();
+    if (state.draft_id) timer = setTimeout(poll, pollMs);
+  };
+  generate.onclick = async () => {
+    if (state.body && !confirm("重新创作会替换当前剧本，是否继续？")) return;
+    starting = true;
+    failure = "";
+    paint();
+    try {
+      const { draft } = await request("library/script-drafts", { method: "POST", headers, body: JSON.stringify({ requirement: `${!state.written && state.title.trim() ? `剧名：${state.title.trim()}\n` : ""}${state.requirement}`, episode_minutes: state.episode_minutes }) });
+      state.draft_id = draft.id;
+      state.started_at = Date.now();
+    } catch (cause) { failure = cause.message; }
+    starting = false;
+    if (!alive) return;
+    paint();
+    if (state.draft_id) timer = setTimeout(poll, pollMs);
+  };
+  stop.onclick = async () => {
+    const id = state.draft_id;
+    state.draft_id = null;
+    clearTimeout(timer);
+    paint();
+    try { await request(`library/script-drafts/${encodeURIComponent(id)}`, { method: "DELETE", headers }); }
+    catch (cause) { if (alive) { failure = cause.message; paint(); } }
+  };
+  save.onclick = async () => {
+    saving = true;
+    failure = "";
+    paint();
+    try {
+      const name = state.title.trim(), filename = `${name.replace(/[\\/\x00-\x1f]/g, "_")}.txt`;
+      // 创建失败后重试：内容没变就沿用已入库的剧本和同一个创建请求，不重复保存或创建。
+      const script = JSON.stringify([filename, state.body]);
+      if (state.saved !== script) {
+        await request("library/scripts", { method: "POST", headers, body: JSON.stringify({ originalName: filename, body: state.body }) });
+        state.saved = script;
+      }
+      const basic_info = { name, creation_mode: "剧本", aspect_ratio: state.aspect_ratio, episode_minutes: state.episode_minutes, original_script_filename: filename, original_script: state.body };
+      const key = JSON.stringify(basic_info);
+      if (state.creation?.key !== key) state.creation = { key, id: crypto.randomUUID() };
+      await createProject({ basic_info }, state.creation.id);
+    } catch (cause) {
+      failure = state.saved ? `剧本已在素材库，创建短剧失败：${cause.message}` : cause.message;
+    }
+    saving = false;
+    if (alive) paint();
+  };
+  paint();
+  if (state.draft_id) void poll();
+  return () => { alive = false; clearTimeout(timer); };
 }

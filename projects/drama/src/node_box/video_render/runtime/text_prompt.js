@@ -16,6 +16,9 @@ export function textPrompt(project,context,fields){
   .replace(/[ \t]{2,}/g,' ').trim()
  const looks=[]
  for(const subject of subjects){
+  // 参考图穿的是另一套时，外观按本片实际造型写。
+  const wardrobe=(context.material.wardrobe||[]).filter(row=>row.subject===subject.label)
+  if(wardrobe.length){looks.push(`${subject.name}：${[...new Set(wardrobe.map(row=>[row.description,row.costume].filter(Boolean).join('，')))].join('；')}`);continue}
   const details=subject.sources.map(source=>{const look=source.kind==='character_looks'?library.character_looks.find(row=>row.character_id===subject.asset_id&&row.name===source.name):null;return [source.description,look?.costume].filter(Boolean).join('，')})
   const text=[...new Set(details.filter(Boolean))].join('；');if(text)looks.push(`${subject.name}：${text}`)
  }

@@ -47,3 +47,10 @@ test('仅画外音的人物不绑定参考图，出镜人物照常绑定',()=>{
  const bound=bindReferences(p);assert.deepEqual(bound.shot_design.shots[0].reference_images.map(r=>r.image_id),['img_person','img_place'])
  assert.equal(bound.asset_library.characters[1].selected_image_id,null,'未出镜的人物不因绑定而选图')
 })
+
+test('造型没有单独的图时绑定人物参考图；参考图里没画的道具另外绑定',()=>{
+ const p=project();p.asset_library.character_looks=[{id:'look',character_id:'person',name:'连帽衫',image_ids:[],selected_image_id:null,prop_ids:['prop']}]
+ p.asset_library.props=[{id:'prop',name:'手杖',image_ids:['img_prop'],selected_image_id:null}];p.shot_design.shots[0].characters[0].look_id='look';p.shot_design.shots[0].props=[{prop_id:'prop'}]
+ assert.deepEqual(bindReferences(p).shot_design.shots[0].reference_images.map(r=>r.image_id),['img_person','img_place','img_prop'])
+ p.asset_library.character_looks[0].image_ids=['img_look'];assert.deepEqual(bindReferences(p).shot_design.shots[0].reference_images.map(r=>r.image_id),['img_look','img_place'],'单独出过图就用自己的图')
+})

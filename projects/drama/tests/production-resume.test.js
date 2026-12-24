@@ -7,7 +7,7 @@ import {fixture} from './helpers/production-fixture.js'
 async function readyForVideo(t){
   const f=await fixture(t)
   for(const stage of ['source_analysis','script_adaptation','shot_design','asset_preparation'])await f.run(stage)
-  let p=await f.project();for(const key of ['scenes','character_looks'])for(const asset of p.asset_library[key])await f.edit({kind:'image_select',stage:'asset_preparation',target_id:asset.id,image_id:asset.image_ids[0]})
+  let p=await f.project();for(const key of ['scenes','characters'])for(const asset of p.asset_library[key])await f.edit({kind:'image_select',stage:'asset_preparation',target_id:asset.id,image_id:asset.image_ids[0]})
   for(const stage of ['reference_binding','clip_arrangement','video_prompt'])await f.run(stage)
   p=await f.project();await f.edit({kind:'confirm_stage',stage:'video_prompt',expected_revision:p.node_states.video_prompt.product_revision}).catch(()=>{})
   return f

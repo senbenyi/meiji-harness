@@ -29,6 +29,8 @@ export function taskEndReason(task, steps) {
   return failed?.http?.some(row => row.ok === false) ? 'request_failed' : 'execution_error';
 }
 export const terminalTask = task => !['queued', 'running'].includes(task.task_status);
+/** 任务所在的执行通道，提交时由管理器写入 metadata.lane；未写的属于默认通道。 */
+export const taskLane = task => task.metadata.lane || '';
 export const terminalStep = step => !['ready', 'running'].includes(step.step_status);
 export const createId = () => globalThis.crypto.randomUUID();
 export function invalid(path, message) {

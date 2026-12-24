@@ -1,4 +1,4 @@
-import { TaskGroupModel, TaskModel, StepModel, groupSummary, terminalTask, terminalStep, text, invalid } from '../models/index.js';
+import { taskLane, TaskGroupModel, TaskModel, StepModel, groupSummary, terminalTask, terminalStep, text, invalid } from '../models/index.js';
 
 export const emptySnapshot = () => ({ groups: [], tasks: [], steps: [] });
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -11,6 +11,12 @@ export function snapshotChanges(next, previous) {
 }
 export function validatePagination(offset, limit) {
   if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 200) invalid('pagination', 'offset >= 0，limit 为 1–200');
+}
+/** 每条执行通道同时只允许一个运行中任务。 */
+function claimLane(running, task) {
+  const lane = taskLane(task);
+  if (running.has(lane)) invalid('task_status', '同一 scope 的同一执行通道只能有一个运行中任务');
+  running.add(lane);
 }
 export function validateSnapshot(next, previous = emptySnapshot()) {
   const normalized = {
@@ -35,15 +41,14 @@ export function validateSnapshot(next, previous = emptySnapshot()) {
   }
   const groups = new Set(normalized.groups.map(row => row.id)), tasks = new Set(normalized.tasks.map(row => row.id));
   const positions = new Set(), orders = new Set(), steps = new Set();
-  let running = 0;
+  const running = new Set();
   for (const task of normalized.tasks) {
     if (!groups.has(task.group_id)) invalid('group_id', '任务组不存在');
     const position = `${task.group_id}:${task.group_seq}`;
     if (positions.has(position) || orders.has(task.queue_order)) invalid('task', '组内顺序或队列顺序重复');
     positions.add(position); orders.add(task.queue_order);
-    if (task.task_status === 'running') running++;
+    if (task.task_status === 'running') claimLane(running, task);
   }
-  if (running > 1) invalid('task_status', '同一 scope 只能有一个运行中任务');
   for (const step of normalized.steps) {
     if (!tasks.has(step.task_id)) invalid('task_id', '所属任务不存在');
     const position = `${step.task_id}:${step.seq}`;
@@ -148,10 +153,11 @@ export class MemoryTaskStore extends TaskStore {
       for (const row of delta[key]) if (!prior.has(row.id) && current[key].has(row.id)) invalid(key, '记录 ID 已存在');
     }
     const changedTasks = new Set(delta.tasks.map(task => task.id));
-    let running = delta.tasks.filter(task => task.task_status === 'running').length;
+    const running = new Set();
+    for (const task of delta.tasks) if (task.task_status === 'running') claimLane(running, task);
     const orders = new Set(), positions = new Set();
     for (const task of current.tasks.values()) if (!changedTasks.has(task.id)) {
-      if (task.task_status === 'running') running++;
+      if (task.task_status === 'running') claimLane(running, task);
       orders.add(task.queue_order); positions.add(JSON.stringify([task.group_id, task.group_seq]));
     }
     for (const task of delta.tasks) {
@@ -159,7 +165,6 @@ export class MemoryTaskStore extends TaskStore {
       if (orders.has(task.queue_order) || positions.has(position)) invalid('task', '组内顺序或队列顺序重复');
       orders.add(task.queue_order); positions.add(position);
     }
-    if (running > 1) invalid('task_status', '同一 scope 只能有一个运行中任务');
     const prepared = Object.fromEntries(collections.map(key => [key, structuredClone(delta[key])]));
     for (const key of collections) for (const row of prepared[key]) current[key].set(row.id, row);
     this.#scopes.set(scope, current);

@@ -302,3 +302,36 @@ test('SQLite动态步骤重开保留，非法追加失败不污染历史，取�
     assert.equal(manager.detail('s', cancelled.group.id).status, 'cancelled'); assert.equal(calls, 1); assert.equal(manager.detail('s', cancelled.group.id).steps.length, 1)
   } finally { await manager.dispose(); store.close(); rmSync(directory, { recursive: true, force: true }) }
 });
+
+test('同一 scope 内不同执行通道同时进行，同通道依次执行；取消、空闲与关闭覆盖全部通道', async () => {
+  const gates = new Map(), order = [];
+  const node = lane => ({ lane, plan: () => [{ kind: 'run', name: '执行', executor: 'program' }], execute: ({ task, signal }) => new Promise((resolve, reject) => {
+    order.push(task.name); gates.set(task.name, resolve); signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  }) });
+  const manager = new TaskManager({ nodes: { text: node(''), image: node('image') } });
+  const add = (node_type, name) => manager.submit('s', { tasks: [{ node_type, name }] }).group.id;
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  const t1 = add('text', 't1'), t2 = add('text', 't2'), i1 = add('image', 'i1'), i2 = add('image', 'i2');
+  await tick(); assert.deepEqual([...order].sort(), ['i1', 't1']);
+  assert.throws(() => manager.recover('s'), /正在运行/);
+  gates.get('i1')({}); await tick(); assert.equal(manager.detail('s', i1).status, 'completed');
+  assert.ok(order.includes('i2')); assert.ok(!order.includes('t2'));
+  manager.cancel('s', i2); await tick();
+  assert.equal(manager.detail('s', i2).status, 'cancelled'); assert.equal(manager.detail('s', t1).status, 'running');
+  let idle = false; const waiting = manager.idle('s').then(() => { idle = true; });
+  gates.get('t1')({}); await tick(); assert.equal(idle, false);
+  gates.get('t2')({}); await waiting; assert.equal(manager.detail('s', t2).status, 'completed');
+  assert.throws(() => manager.submit('s', { tasks: [{ node_type: 'text' }, { node_type: 'image' }] }), /同一执行通道/);
+  const a = add('text', 'a'), b = add('image', 'b'); await tick(); await manager.dispose();
+  for (const id of [a, b]) assert.equal(manager.detail('s', id).status, 'cancelled');
+});
+
+test('lane 可按任务决定：同一节点的不同任务进入不同通道', async () => {
+  let release; const gate = new Promise(resolve => { release = resolve; });
+  const manager = new TaskManager({ nodes: { video: { lane: task => task.action === 'edit' ? 'manual' : 'video', plan: () => [{ kind: 'run', name: '执行', executor: 'program' }], execute: async ctx => { if (ctx.task.action !== 'edit') await gate; return {}; } } } });
+  const submit = action => manager.submit('s', { tasks: [{ node_type: 'video', action, name: action }] }).group.id;
+  const slow = submit('generate'), edit = submit('edit');
+  while (manager.detail('s', edit).status !== 'completed') await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(manager.detail('s', slow).status, 'running');
+  release(); await manager.idle('s'); assert.equal(manager.detail('s', slow).status, 'completed');
+});

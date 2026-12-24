@@ -1,4 +1,4 @@
-import { refreshStale } from './stale.js'
+import { refreshStale, assertEpisodesUnchanged } from './stale.js'
 import {projectNodeStates} from '../shared/production/production_stages.js'
 import {changeRuleBook} from './rule_book.js'
 import { assertSourceText } from "../shared/text/source.js";
@@ -45,6 +45,9 @@ export class ProjectDocumentStore {
   }
   async #save(id, document) {
     assertProjectDocument(document);
+    // 正在生成视频的集不能被其他任务或人工编辑改动。
+    const locked = this.lockedEpisodes?.(id, document) || [];
+    if (locked.length) assertEpisodesUnchanged(await this.read(id), document, locked);
     if (document.source_analysis.source_revision_id) {
       const source = document.source.revisions.find(
         (row) => row.id === document.source_analysis.source_revision_id,
@@ -318,7 +321,8 @@ export class ProjectDocumentStore {
   }
   async saveBasicInfo(id, value, { expectedRevision, source } = {}) {
     return this.#serial(id, async () => {
-      const document = await this.read(id);
+      const document = await this.read(id),
+        before = structuredClone(document);
       if (expectedRevision !== document.node_states.project.product_revision)
         throw Object.assign(new Error("短剧信息已被修改，请刷新"), {
           code: "EDIT_CONFLICT",
@@ -367,7 +371,7 @@ export class ProjectDocumentStore {
       }
       document.document_revision++;
       document.node_states.project.product_revision++;
-      return this.#save(id, document);
+      return this.#save(id, refreshStale(before, document));
     });
   }
   async mutate(id, change) {

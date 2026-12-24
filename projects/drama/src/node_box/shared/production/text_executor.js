@@ -37,8 +37,9 @@ export class TextProductionExecutor extends UnitProductionExecutor {
     const modelCandidateRef=candidateRef&&hooks.candidateView?await this.projects.documents.writeArtifact(id,JSON.stringify(hooks.candidateView(snapshot,await readJSON(this.projects,id,candidateRef),unit)),{extension:'json'}):candidateRef
     const turn=await modelTurn({ctx,projects:this.projects,models:this.service.models,unit,unitRef,snapshot,snapshotRef,stage,action,candidateRef:modelCandidateRef,issues,requireSourceCoverage:hooks.requireSourceCoverage===true,client:this.service.textClient,validate:async output=>{
       const project=await this.projects.documents.read(id)
-      const candidate=hooks.compileCandidate?hooks.compileCandidate(unit,project,output,{action,candidate:candidateRef?await readJSON(this.projects,id,candidateRef):null}):action==='revise'&&hooks.mergeRevision?hooks.mergeRevision(unit,await readJSON(this.projects,id,candidateRef),output):output
+      const candidate=hooks.compileCandidate?hooks.compileCandidate(unit,project,output,{action,instruction:ctx.task.metadata.instruction,candidate:candidateRef?await readJSON(this.projects,id,candidateRef):null}):action==='revise'&&hooks.mergeRevision?hooks.mergeRevision(unit,await readJSON(this.projects,id,candidateRef),output):output
       applyCandidate(project,stage,unit,candidate)
+      if(hooks.assertLocked){const locked=this.projects.lockedEpisodes?.(id,project)||[];if(locked.length)await hooks.assertLocked(this.projects,project,unit,candidate,locked)}
       return candidate
     }})
     const metadata={...ctx.step.metadata,...(candidateRef?{candidate_ref:candidateRef}:{}),...hooks.stepMetadata?.(unit),unit_ref:unitRef,phase:turn.trace.phase,unit_snapshot_ref:snapshotRef}

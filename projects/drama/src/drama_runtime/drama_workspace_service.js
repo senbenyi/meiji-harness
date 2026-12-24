@@ -9,6 +9,12 @@ import { projectStages } from "./drama_document.js";
 import { ProjectDocumentExecutor } from "../node_box/project/runtime/executor.js";
 import { createWriteQueue } from "./write_queue.js";
 import { requestIdentity } from "./request-identity.js";
+import { executionLane, isMediaTask } from "../shared/production/production_stages.js";
+
+/** 只改候选的选用状态，文本任务执行中也可以操作。 */
+const choiceEdits = ["video_select", "video_reject", "image_select"];
+/** 改动整部短剧的操作，须等全部任务结束。 */
+const projectEdits = ["import_script", "basic_info"];
 
 /** 全新V4短剧入口；不读取旧节点、旧工作稿或执行旧数据迁移。 */
 export class ProjectWorkspaceService extends EventEmitter {
@@ -34,6 +40,7 @@ export class ProjectWorkspaceService extends EventEmitter {
     }));
     this.writes = createWriteQueue();
     this.documents = new ProjectDocumentStore(root);
+    this.documents.lockedEpisodes = (id, document) => this.lockedEpisodes(id, document);
     this.memories = new MemoryService(this);
     this.executor = new ProjectDocumentExecutor(this);
     this.records.tasks.register("project", {
@@ -46,6 +53,8 @@ export class ProjectWorkspaceService extends EventEmitter {
     for (const stage of projectStages.filter((row) => row.id !== "project"))
       this.records.tasks.register(stage.id, {
         label: stage.title,
+        // 文本、图片、视频、分集导出和人工编辑各走一条通道，互不等待。
+        lane: executionLane,
         plan: (task) =>
           this.production
             ? this.production.plan(task)
@@ -117,6 +126,36 @@ export class ProjectWorkspaceService extends EventEmitter {
       .activeGroups(this.records.scope)
       .flatMap((row) => row.tasks.map((task) => ({ task, group: row.group })))
       .filter(({ task }) => task.metadata.project_id === projectId);
+  }
+  /** 会阻止文本任务和记忆整理的任务；图片、视频和分集导出可与它们同时进行。 */
+  blockingExecution(projectId) {
+    return this.activeExecutions(projectId).find(({ task }) => !isMediaTask(task));
+  }
+  /** 视频正在生成或排队的集：这些集的剧本、分镜、分片和提示词暂不能改动。 */
+  lockedEpisodes(projectId, document) {
+    const tasks = this.activeExecutions(projectId)
+      .map(({ task }) => task)
+      .filter((task) => task.metadata.production && task.node_type === "video_render");
+    if (tasks.some((task) => !task.metadata.episode_ids))
+      return document.script_adaptation.data.episodes.map((row) => row.id);
+    return [...new Set(tasks.flatMap((task) => task.metadata.episode_ids))];
+  }
+  /** 有任务执行时能否人工编辑：只有图片、视频或导出在执行时可以编辑；正在生成视频的集由保存时的检查保护。 */
+  #assertEditable(projectId, command) {
+    const tasks = this.activeExecutions(projectId).map(({ task }) => task);
+    const imaging = tasks.some((task) => task.node_type === "asset_preparation");
+    const allowed = tasks.every(
+      (task) =>
+        task.metadata.production &&
+        (isMediaTask(task) || choiceEdits.includes(command.kind)),
+    );
+    // 整体保存资产库会用旧的图片列表覆盖刚生成的图片。
+    const overwritesImages =
+      imaging &&
+      ["product", "artifact_text"].includes(command.kind) &&
+      ["asset_design", "asset_preparation"].includes(command.stage);
+    if (!allowed || overwritesImages || (tasks.length && projectEdits.includes(command.kind)))
+      throw Object.assign(new Error("短剧任务正在执行"), { code: "PROJECT_ACTIVE" });
   }
   sessionInProject(sessionId, projectId) {
     return (
@@ -312,10 +351,7 @@ export class ProjectWorkspaceService extends EventEmitter {
   async edit(command, { sessionId, projectId, requestId = randomUUID() } = {}) {
     const project = await this.context(sessionId, projectId);
     projectId = project.basic_info.id;
-    if (this.activeExecution(projectId))
-      throw Object.assign(new Error("短剧任务正在执行"), {
-        code: "PROJECT_ACTIVE",
-      });
+    this.#assertEditable(projectId, command);
     const stage = command.stage || command.node_type || "project";
     if (!projectStages.some((row) => row.id === stage))
       throw new TypeError("未知制作步骤");
@@ -338,7 +374,10 @@ export class ProjectWorkspaceService extends EventEmitter {
       (await this.documents.writeArtifact(projectId, JSON.stringify(command), {
         extension: "json",
       }));
-    if (!this.records.tasks.detail(this.records.scope, groupId))
+    // 与制作任务的提交排队进行，避免两边同时通过检查。
+    await this.writes.run(async () => {
+      if (this.records.tasks.detail(this.records.scope, groupId)) return;
+      this.#assertEditable(projectId, command);
       this.records.tasks.submit(this.records.scope, {
         group: { id: groupId, name: "人工编辑", source: "ui" },
         tasks: [
@@ -356,6 +395,7 @@ export class ProjectWorkspaceService extends EventEmitter {
           },
         ],
       });
+    });
     this.records.tasks.start(this.records.scope);
     const result = await this.wait(groupId);
     if (result.status !== "completed")

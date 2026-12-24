@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {fixture} from './helpers/production-fixture.js'
 import {refreshStale,clearStale,assertUpstreamFresh} from '../src/drama_runtime/stale.js'
-import {ClearStaleTool,ProductionContextTool} from '../src/main_agent/tools/production_tools.js'
+import {ClearStaleTool,ProductionContextTool,VisualStyleTool} from '../src/main_agent/tools/production_tools.js'
 
 const ready=async t=>{const f=await fixture(t);for(const stage of ['script_adaptation','shot_design','clip_arrangement','video_prompt'])await f.run(stage,stage==='script_adaptation'?{regenerate:true}:{});return f}
 const stale=p=>p.stale_steps.map(row=>row.stage)
@@ -19,7 +19,9 @@ test('上级修改后下级过期：只标记该集已有内容的下级，原�
  // 资产文字改动：用到它的集从分镜起过期；只换参考图：从分片起过期
  const used=p.shot_design.shots[0].characters[0].character_id,text=structuredClone(p);text.asset_library.characters.find(row=>row.id===used).description+='，左眉有疤'
  assert.deepEqual(stale(refreshStale(p,text)),['shot_design','clip_arrangement','video_prompt']);assert.equal(text.stale_steps[0].reason,'资产设定已修改')
- const image=structuredClone(p);image.asset_library.characters.find(row=>row.id===used).image_ids.push('img_new');assert.deepEqual(refreshStale(p,image).stale_steps.map(row=>[row.stage,row.reason]),[['clip_arrangement','参考素材已变化'],['video_prompt','参考素材已变化']])
+ const portrait=structuredClone(p);portrait.asset_library.characters.find(row=>row.id===used).image_ids.push('img_new');assert.deepEqual(stale(refreshStale(p,portrait)),['clip_arrangement','video_prompt'],'造型没有单独的图时，用的是人物参考图')
+ const own=structuredClone(p);own.asset_library.character_looks.filter(row=>row.character_id===used).forEach(row=>row.image_ids.push('img_own'));const ownNext=structuredClone(own);ownNext.asset_library.characters.find(row=>row.id===used).image_ids.push('img_new');assert.deepEqual(refreshStale(own,ownNext).stale_steps,[],'造型都有自己的图时，人物参考图不影响下级')
+ const image=structuredClone(p);image.asset_library.character_looks.find(row=>row.character_id===used).image_ids.push('img_new');assert.deepEqual(refreshStale(p,image).stale_steps.map(row=>[row.stage,row.reason]),[['clip_arrangement','参考素材已变化'],['video_prompt','参考素材已变化']])
  // 没被用到的资产改动不影响任何集
  const other=structuredClone(p);other.asset_library.props.push({id:'prop_unused',name:'闲置',description:'没有镜头使用',image_ids:[],selected_image_id:null});assert.deepEqual(refreshStale(p,other).stale_steps,[])
  // 提示词改动：没有视频时没有下级可过期
@@ -41,4 +43,12 @@ test('过期的上一步不能作为下一步输入；重做完成或人工确�
  assert.deepEqual(cleared,{cleared:true,remaining:[]});assert.deepEqual((await f.project()).stale_steps,[])
  await assert.rejects(f.edit({kind:'clear_stale',stage:'video_prompt',episode_id:episode}),/没有过期标记/)
  const copy=structuredClone(before);copy.stale_steps=[{episode_id:episode,stage:'shot_design',reason:'资产设定已修改'}];assert.equal(clearStale(copy,'shot_design',['other']),0);assert.equal(clearStale(copy,'shot_design'),1)
+})
+
+test('会话修改整体视觉风格：只改这一项，已有提示词标为过期；内容相同时不保存',async t=>{
+ const f=await ready(t),before=await f.project(),exec=callId=>({agent:{session:{id:f.context.sessionId}},callId}),tool=new VisualStyleTool(f.projects)
+ const result=JSON.parse(await tool.execute({visual_style:'霓虹色彩浓郁，灯光层次丰富'},exec('style-1'))),p=await f.project()
+ assert.equal(result.saved,true);assert.deepEqual(p.basic_info,{...before.basic_info,visual_style:'霓虹色彩浓郁，灯光层次丰富'})
+ assert.deepEqual(p.stale_steps.map(row=>[row.stage,row.reason]),[['video_prompt','视觉基调已修改']])
+ await assert.rejects(tool.execute({visual_style:'霓虹色彩浓郁，灯光层次丰富'},exec('style-2')),/完全相同/)
 })

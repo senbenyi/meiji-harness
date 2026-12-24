@@ -6,6 +6,7 @@ import { createRecordService } from '../records/service.js'
 import { serveRecordRoute } from './record_routes.js'
 import { readFile } from 'node:fs/promises'
 import { createLibraryHttpHandler } from './library_routes.js'
+import { createScriptWriter } from '../library/script_writer.js'
 import { createModelSettings, modelOptions } from '../settings/model-settings.js'
 
 const json = (res, status, value) => {
@@ -26,7 +27,8 @@ export function createProjectHttpHandler(tool, { authorize, models = createModel
   const records = tool.records || createRecordService(tool.root)
   tool.records = records
   tool.enableTaskRecords?.(records)
-  const library = createLibraryHttpHandler(tool, json)
+  const writer = createScriptWriter({ models, record: records.http.record })
+  const library = createLibraryHttpHandler(tool, json, writer)
   const production=createProductionRoutes(tool)
   const handler = async (req, res) => {
     const url = new URL(req.url, 'http://localhost')
@@ -153,7 +155,8 @@ export function createProjectHttpHandler(tool, { authorize, models = createModel
         const created = event => {
           if (event.source_session_id === sessionId || event.session_id === sessionId) send({ type: 'created', ...event, cursor: creations.get(event.source_session_id)?.cursor })
         }
-        const updated = event => { if (event.session_ids.includes(sessionId) || tool.sessionInProject?.(sessionId, event.project_id)) send({ type: 'updated', project_id: event.project_id }) }
+        // 记忆等更新事件只带 project_id，不带 session_ids。
+        const updated = event => { if (event.session_ids?.includes(sessionId) || tool.sessionInProject?.(sessionId, event.project_id)) send({ type: 'updated', project_id: event.project_id }) }
         tool.on('created', created)
         tool.on('updated', updated)
         send({ type: 'refresh', cursor })
@@ -174,6 +177,6 @@ export function createProjectHttpHandler(tool, { authorize, models = createModel
     }
   }
   let closing
-  handler.dispose = () => { tool.off?.('created', rememberCreation); tool.off?.('updated', forgetCreation); creations.clear(); for (const stream of streams) stream.end(); return closing ||= records.dispose() }
+  handler.dispose = () => { tool.off?.('created', rememberCreation); tool.off?.('updated', forgetCreation); creations.clear(); for (const stream of streams) stream.end(); return closing ||= writer.dispose().then(() => records.dispose()) }
   return handler
 }

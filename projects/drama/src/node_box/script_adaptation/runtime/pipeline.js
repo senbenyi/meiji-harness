@@ -81,8 +81,17 @@ export async function currentCandidate(projects,projectId,unit,project){
  const script=await readScript(projects.documents,project)
  return unit.episode_id?{title:script.title,episodes:script.episodes.filter(ch=>ch.id===unit.episode_id)}:script
 }
+/** 正在生成视频的集沿用原正文文件，不会因整部剧本保存而被当成已修改。 */
 export async function writeCandidateFiles(projects,projectId,output){
- return Object.fromEntries(await Promise.all(output.episodes.flatMap(ch=>ch.scenes.map(async(sc,index)=>[sceneKey(ch.id,index),await projects.documents.writeArtifact(projectId,sc.body)]))))
+ const project=await projects.documents.read(projectId),locked=projects.lockedEpisodes?.(projectId,project)||[],stored=new Map(project.script_adaptation.data.episodes.filter(ch=>locked.includes(ch.id)).map(ch=>[ch.id,ch.scenes]))
+ const write=async(ch,sc,index)=>{const ref=stored.get(ch.id)?.[index]?.body;return ref&&(await projects.documents.readArtifact(projectId,ref)).toString()===sc.body?ref:projects.documents.writeArtifact(projectId,sc.body)}
+ return Object.fromEntries(await Promise.all(output.episodes.flatMap(ch=>ch.scenes.map(async(sc,index)=>[sceneKey(ch.id,index),await write(ch,sc,index)]))))
+}
+/** 正在生成视频的集不能被修改或删除；原因退回给模型，只重新提交其他集的改动。 */
+export async function assertLocked(projects,project,unit,candidate,locked){
+ if(unit.episode_id)return
+ const script=await readScript(projects.documents,project),content=ch=>ch&&JSON.stringify([ch.title,numbered(ch.scenes)])
+ script.episodes.forEach((episode,index)=>{if(locked.includes(episode.id)&&content(candidate.episodes.find(ch=>ch.id===episode.id))!==content(episode))throw new TypeError(`第${index+1}集正在生成视频，不能修改或删除，请原样保留，只改其他集`)})
 }
 export async function afterReview(ctx,unit,unitRef){
  await this.projects.documents.mutate(ctx.task.metadata.project_id,p=>{

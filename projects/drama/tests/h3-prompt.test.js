@@ -7,7 +7,7 @@ import {fixture,mockPrompt} from './helpers/production-fixture.js'
 
 function sample(mode='reference'){
  const character=(id,image)=>({id,name:id,description:'warrior',image_ids:[image],voice_profile:{description:'deep voice',reference_audio_ref:null,revision:1}})
- const project={asset_library:{characters:[character('char_a','img_a'),character('char_b','img_b')],scenes:[{id:'scene_a',name:'tent',description:'canvas tent',image_ids:['img_scene']}],character_looks:[{id:'look_a',character_id:'char_a',name:'armored warrior',description:'dark armor',image_ids:['img_look']}],clothing:[],props:[]},shot_design:{shots:[{id:'shot_1',reference_images:[{image_id:'img_b'},{image_id:'img_look'},{image_id:'img_a'},{image_id:'img_scene'}],beats:[{id:'beat_1',dialogues:[{speaker_id:'char_a',text:'来战！'},{speaker_id:'char_b',text:'好！'}]}]}]}}
+ const project={asset_library:{characters:[character('char_a','img_a'),character('char_b','img_b')],scenes:[{id:'scene_a',name:'tent',description:'canvas tent',image_ids:['img_scene']}],character_looks:[{id:'look_a',character_id:'char_a',name:'armored warrior',description:'dark armor',image_ids:['img_look']}],clothing:[],props:[]},shot_design:{shots:[{id:'shot_1',characters:[],reference_images:[{image_id:'img_b'},{image_id:'img_look'},{image_id:'img_a'},{image_id:'img_scene'}],beats:[{id:'beat_1',dialogues:[{speaker_id:'char_a',text:'来战！'},{speaker_id:'char_b',text:'好！'}]}]}]}}
  const clip={id:'clip_1',mode,duration_seconds:10,first_image_id:mode==='first_frame'?'img_a':null,last_image_id:null,sources:[{shot_id:'shot_1',beat_ids:['beat_1']}]}
  return {project,clip,unit:promptContext(project,clip)}
 }
@@ -129,4 +129,32 @@ test('模型把切镜时间写成各镜结束时间时，程序整体前移成�
  const unit={mode:'text',material:{clip:{duration_seconds:9},shots:[{beats:[{duration_seconds:4},{duration_seconds:5}]}],dialogues:[],speakers:[],audio:[],pictures:[],subjects:[]}}
  const fields=validatePrompt(unit,{integrated_multimodal_description:'暖光。\n\n[Shot 1] At 00:04.000, 全景，门铃响。\n\n[Shot 2] At 00:09.000, 中景，侧身让开。',overall_soundscape:'脚步声。',non_diegetic_music:'N/A'})
  assert.match(fields.integrated_multimodal_description,/\[Shot 1\] 全景/);assert.match(fields.integrated_multimodal_description,/\[Shot 2\] At 00:04\.000, 中景/)
+})
+
+test('参考图穿的是另一套衣服时，程序写明本镜头的衣服和发型，近景省掉裤子和鞋',async()=>{
+ const {assemblePrompt,visibleWardrobe}=await import('../src/node_box/video_prompt/runtime/assemble.js')
+ const look={description:'26岁女性，鹅蛋脸，茶棕色长发放下，用于上班前做发型',costume:'灰色宽松连帽衫，内搭白色T恤；下身黑色休闲长裤，白色运动鞋。'}
+ assert.deepEqual(visibleWardrobe(look,'近景'),{hair:['茶棕色长发放下'],costume:['灰色宽松连帽衫','内搭白色T恤']})
+ assert.deepEqual(visibleWardrobe(look,'中景').costume,['灰色宽松连帽衫','内搭白色T恤','下身黑色休闲长裤']);assert.equal(visibleWardrobe(look,'全景').costume.length,4)
+ assert.deepEqual(visibleWardrobe({costume:'香槟色缎面长裙，银色高跟鞋'},'特写').costume,['香槟色缎面长裙'],'连衣裙在近景仍要写')
+ const beat=(id,shot_size)=>({id,shot_size,camera:'平拍',camera_movement:'固定',action:'站着',duration_seconds:3,dialogues:[]})
+ const project={asset_library:{characters:[{id:'char',name:'玲奈',description:'女',image_ids:['img_person'],voice_profile:{description:'',reference_audio_ref:null,revision:0}}],scenes:[],clothing:[],props:[],
+  character_looks:[{id:'hoodie',character_id:'char',name:'连帽衫',...look,image_ids:[],prop_ids:[]}]},
+  shot_design:{shots:[{id:'shot',characters:[{character_id:'char',look_id:'hoodie',presence:'on_screen'}],reference_images:[{image_id:'img_person'}],beats:[beat('b1','近景'),beat('b2','全景')]}]}}
+ const unit=promptContext(project,{id:'clip',mode:'reference',duration_seconds:6,sources:[{shot_id:'shot',beat_ids:['b1','b2']}]})
+ const fields=assemblePrompt(unit,{beats:['<Subject 1>看向窗外。','<Subject 1>站起来。']}),body=fields.detailed_description
+ assert.match(body,/<Subject 1>（穿着灰色宽松连帽衫，内搭白色T恤，茶棕色长发放下）看向窗外/);assert.match(body,/<Subject 1>（穿着黑色休闲长裤，白色运动鞋）站起来/,'后面的全景只补前面没写的部分')
+ assert.match(fields.retention_analysis,/partially_preserved/);assert.ok(compilePrompt(unit,fields))
+ assert.match(assemblePrompt(unit,{beats:['玲奈看向窗外。','玲奈站起来。']}).detailed_description,/<Subject 1>（穿着[^）]*）看向窗外/,'写了名字时换成编号')
+ assert.match(assemblePrompt(unit,{beats:['窗外下雨。','她站起来。']}).detailed_description,/<Subject 1>穿着/,'都没写时程序补一句')
+ project.asset_library.character_looks[0].image_ids=['img_hoodie'];assert.deepEqual(promptContext(project,{id:'clip',mode:'reference',duration_seconds:6,sources:[{shot_id:'shot',beat_ids:['b1']}]}).material.wardrobe,[],'有自己的图就不用文字换装')
+})
+
+test('机位里的人物用编号；多人同框时去掉隔着某人肩膀拍的写法，单人背后跟拍保留',async()=>{
+ const {cameraText}=await import('../src/node_box/video_prompt/runtime/assemble.js'),subjects=[{label:'<Subject 1>',name:'佐伯健/佐伯'},{label:'<Subject 2>',name:'林夏'},{label:'<Subject 3>',name:'中野'}]
+ const both=['<Subject 1>','<Subject 2>']
+ assert.deepEqual(cameraText(['林夏肩后，平拍佐伯四分之三正面，过肩','固定','左前景是林夏虚化的肩与发侧，佐伯在画面右侧三分线，后景为酒瓶架'],subjects,both),['平拍<Subject 1>四分之三正面','固定','<Subject 1>在画面右侧三分线，后景为酒瓶架'])
+ assert.deepEqual(cameraText(['林夏肩后，过肩平拍佐伯'],subjects,both),['平拍<Subject 1>'])
+ assert.deepEqual(cameraText(['佐伯头肩在右侧三分之一处'],subjects,both),['<Subject 1>头肩在右侧三分之一处'])
+ assert.deepEqual(cameraText(['林夏身后约两米，背面，中野站在远处'],subjects,['<Subject 2>']),['<Subject 2>身后约两米，背面，中野站在远处'])
 })

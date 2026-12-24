@@ -25,7 +25,8 @@ export class SQLiteTaskStore extends TaskStore {
       CREATE UNIQUE INDEX IF NOT EXISTS agent_tasks_order ON agent_tasks(scope,json_extract(data,'$.queue_order'));
       CREATE UNIQUE INDEX IF NOT EXISTS agent_tasks_position ON agent_tasks(scope,group_id,json_extract(data,'$.group_seq'));
       CREATE UNIQUE INDEX IF NOT EXISTS agent_steps_position ON agent_task_steps(scope,task_id,json_extract(data,'$.seq'));
-      CREATE UNIQUE INDEX IF NOT EXISTS agent_one_running_task ON agent_tasks(scope) WHERE json_extract(data,'$.task_status')='running';`);
+      DROP INDEX IF EXISTS agent_one_running_task;
+      CREATE UNIQUE INDEX IF NOT EXISTS agent_one_running_lane ON agent_tasks(scope,COALESCE(json_extract(data,'$.metadata.lane'),'')) WHERE json_extract(data,'$.task_status')='running';`);
   }
   #statement(sql) {
     if (!this.#statements.has(sql)) this.#statements.set(sql, this.database.prepare(sql));

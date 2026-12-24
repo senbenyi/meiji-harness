@@ -1,6 +1,6 @@
 import {element,showPanelDialog} from './ui/panel-dom.js'
 import {renderShotDetail} from '../node_box/shot_design/ui/shot-list.js'
-import {requiredAssetIds,imageOutdated,personalClothing} from '../node_box/asset_preparation/ui/asset-definition.js'
+import {requiredAssetIds,costumeGaps,imageOutdated,personalClothing} from '../node_box/asset_preparation/ui/asset-definition.js'
 // 各素材卡片里人工填写的图片要求：只保留在当前页面，页面重画后仍在。
 const imageRequirements=new Map()
 const names={characters:'人物',clothing:'服装',props:'道具',scenes:'场景',character_looks:'人物造型'}
@@ -85,12 +85,12 @@ export function productionControls({video:videoFor=newVideo,actives=null,assetKi
     if(kind==='characters'){const linked=(rows,ids)=>ids.map(id=>nameOf(rows,id)||'已删除').join('、');project.asset_library.character_looks.filter(look=>look.character_id===asset.id).forEach((look,index)=>{const line=element('p',[`造型${index+1}：${look.name}`,look.description?`基础特征：${look.description}`:'',`衣服：${look.costume||'未填写'}`,look.prop_ids.length?`可选道具：${linked(project.asset_library.props,look.prop_ids)}`:''].filter(Boolean).join('；'),'meta production-character-look-line');line.dataset.lookId=look.id;const edit=button('编辑造型',()=>lookEditor(look));edit.classList.add('production-inline-edit-button');edit.setAttribute('aria-label',`编辑造型${index+1}：${look.name}`);line.append(edit);card.append(line)})}
     // 出图任务的真实状态优先；失败时保留原有图片状态并说明原因。
     const statusOf=row=>{const generation=assetStates[row.id],base=row.selected_image_id?'已选用':row.image_ids.length?'已有图片':needed.has(row.id)?'待生成':'按需准备';return generation?.status==='running'?'生成中':generation?.status==='queued'?'排队中':generation?.status==='failed'?(row.image_ids.length?`${base} · 上次生成失败`:'生成失败'):base}
-    const generation=assetStates[asset.id],status=statusOf(asset)
+    const generation=assetStates[asset.id],status=statusOf(asset)+(own.length?'，造型用文字换装':'')
     const statusLine=element('p',`${names[kind]}图 · ${status}`,'production-asset-status');if(generation)statusLine.dataset.generation=generation.status
     card.append(statusLine);if(imageOutdated(project,kind,asset))card.append(element('p','资产描述已修改，现有图片按旧描述生成，可能需要重新生成。','meta production-asset-outdated'));if(generation?.status==='failed'&&generation.reason)card.append(element('p',`失败原因：${generation.reason}`,'error production-asset-failure'))
     const usedBy=[...project.shot_design.shots].sort((a,b)=>a.sequence-b.sequence).filter(shot=>shot.scene_id===asset.id||shot.props.some(prop=>prop.prop_id===asset.id)||shot.characters.some(character=>{const look=looks.get(character.look_id);return character.character_id===asset.id||character.look_id===asset.id||look?.prop_ids.includes(asset.id)}))
     card.append(element('p',usedBy.length?'用于：'+usedBy.map(shot=>`镜头 ${String(shot.sequence).padStart(2,'0')}`).join('；'):'尚未关联镜头。','production-asset-usage'))
-    // 卡位一排：参考图、（人物）基础图、实际图。每个卡位只显示当前使用的一张图：已选用的，否则最新一张。
+    // 卡位一排：参考图、实际图（人物图一张，造型图可选）。每个卡位只显示当前使用的一张图：已选用的，否则最新一张。
     const imageTypes='image/png,image/jpeg,image/webp',current=row=>row.selected_image_id||row.image_ids.at(-1)||null
     const requirement=element('input');requirement.type='text';requirement.className='production-image-requirement';requirement.placeholder='图片要求';requirement.setAttribute('aria-label',`${asset.name}的图片要求`);requirement.value=imageRequirements.get(asset.id)||'';requirement.oninput=()=>imageRequirements.set(asset.id,requirement.value)
     const generate=input=>{const text=(imageRequirements.get(asset.id)||'').trim();return run('asset_preparation',text?{...input,image_requirement:text}:input)}
@@ -100,25 +100,25 @@ export function productionControls({video:videoFor=newVideo,actives=null,assetKi
     const slot=({role,title,caption,owner,imageId,onRemove,removeLabel,onFile,onLibrary,onGenerate,onEdit})=>{
      const box=element('div','','production-image-slot'),wrap=inputFile(`${title}：本地文件`,imageTypes,onFile),picker=wrap.querySelector('input'),open=()=>chooseSource(`导入${title}`,picker,onLibrary),bar=element('div','','production-slot-actions');wrap.hidden=true;box.dataset.slot=role;box.dataset.slotOwner=owner.id
      if(imageId){const frame=element('div','','production-image-frame'),remove=button('',onRemove);remove.classList.add('production-image-remove');remove.setAttribute('aria-label',removeLabel);remove.title=removeLabel;remove.innerHTML='<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg>';frame.append(thumbnail(imageUrl(imageId),`${owner.name}${title}`),remove);box.append(frame)}
-     else{const empty=button(`${role==='reference'?'参考图':role==='base'?'基础图':'实际图'}\n点击导入`,open);empty.classList.add('production-image-empty','production-image-import');empty.setAttribute('aria-label',`导入${title}`);box.append(empty)}
+     else{const empty=button(`${role==='reference'?'参考图':'实际图'}\n点击导入`,open);empty.classList.add('production-image-empty','production-image-import');empty.setAttribute('aria-label',`导入${title}`);box.append(empty)}
      box.append(element('p',caption,'production-image-caption'))
      if(onGenerate)bar.append(small('AI生成',onGenerate,`AI生成${title}`));if(imageId)bar.append(small('导入',open,`重新导入${title}`));if(onEdit)bar.append(small('编辑',onEdit,`编辑${title}`))
      box.append(bar,wrap);strip.append(box)
     }
-    // 图片卡位（基础图或实际图）：导入后即使用；AI生成时后台按“原图、基础图、参考图”的顺序选参考。
+    // 实际图卡位：导入后即使用；AI生成时后台按“原图、同一人物的其他造型、参考图”的顺序选参考。
     const slotStatus=row=>{const state=assetStates[row.id]?.status;return state==='running'?'生成中':state==='queued'?'排队中':state==='failed'?'生成失败':current(row)?'':needed.has(row.id)?'待生成':''}
     const imageSlot=(role,title,label,row,onEdit)=>{const imageId=current(row),status=slotStatus(row);slot({role,title,caption:label+(status?` · ${status}`:''),owner:row,imageId,removeLabel:'删除图片（素材库中仍保留）',onRemove:()=>command({kind:'image_remove',stage:'asset_preparation',target_id:row.id,image_id:imageId}),onFile:base64=>command({kind:'image_import',stage:'asset_preparation',target_id:row.id,base64}),onLibrary:()=>gallery(row),onGenerate:()=>generate({target_id:row.id,regenerate:true}),onEdit})}
     const editDefinition=(kind,asset)=>()=>kind==='character_looks'?lookEditor(asset):openFields('编辑定义',{name:asset.name,description:asset.description,...(kind==='clothing'?{group_key:asset.group_key}:{}),...(kind==='scenes'?{layout:asset.layout,entrances:asset.entrances,landmarks:asset.landmarks}:{}),...(kind==='characters'?{voice_description:asset.voice_profile.description}:{})},value=>{const library=structuredClone(project.asset_library),target=library[kind].find(a=>a.id===asset.id),{voice_description,...definition}=value;Object.assign(target,definition);if(kind==='characters'&&voice_description!==target.voice_profile.description){target.voice_profile.description=voice_description;target.voice_profile.revision++};return {kind:'product',stage:'asset_preparation',value:library,expected_revision:project.node_states.asset_preparation.product_revision}})
     {const reference=project.asset_references.find(row=>row.asset_id===asset.id)
      slot({role:'reference',title:'参考图',caption:'参考图',owner:asset,imageId:reference?.image_id||null,removeLabel:'移除参考图',onRemove:()=>command({kind:'reference_remove',stage:'asset_preparation',target_id:asset.id}),onFile:base64=>command({kind:'reference_import',stage:'asset_preparation',target_id:asset.id,base64}),onLibrary:()=>gallery(asset,imageId=>command({kind:'reference_import',stage:'asset_preparation',target_id:asset.id,image_id:imageId}))})}
-    if(own.length){imageSlot('base','基础图','基础图',asset);own.forEach((look,index)=>imageSlot('actual',`造型${index+1}`,`造型${index+1}：${look.name}`,look,editDefinition('character_looks',look)))}
-    else imageSlot('actual','实际图','实际图',asset)
-    // 卡片按钮只保留定义编辑；多套造型的人物另有一键生成。
+    imageSlot('actual',kind==='characters'?'人物图':'实际图',kind==='characters'?'人物图（简单衣服）':'实际图',asset)
+    if(own.length){own.forEach((look,index)=>imageSlot('actual',`造型${index+1}`,`造型${index+1}：${look.name}${look.image_ids.length?'':' · 用文字换装'}`,look,editDefinition('character_looks',look)))}
+    // 每个人物只需要一张人物图；某套造型要单独出图时，用该卡位自己的AI生成。
     actions.append(button('编辑定义',editDefinition(kind,asset)))
     if(kind==='characters')actions.append(button('新增造型',()=>lookEditor(null,asset.id)))
-    if(own.length>1)actions.append(button(`AI生成全部（${own.length+1} 张）`,()=>generate({character_id:asset.id,regenerate:[asset,...own].every(row=>row.image_ids.length)})))
     card.append(strip,requirement,actions)
-    own.forEach((look,index)=>{const state=assetStates[look.id]
+    own.forEach((look,index)=>{const state=assetStates[look.id],gaps=look.costume?costumeGaps(look.costume):[]
+     if(!look.image_ids.length&&gaps.length)card.append(element('p',`造型${index+1}的衣服没写${gaps.join('、')}，视频里可能沿用参考图原来的，请在“编辑造型”补上。`,'meta production-look-gaps'))
      if(imageOutdated(project,'character_looks',look))card.append(element('p',`造型${index+1}的描述已修改，现有图片按旧描述生成，可能需要重新生成。`,'meta production-asset-outdated'))
      if(state?.status==='failed'&&state.reason)card.append(element('p',`造型${index+1}失败原因：${state.reason}`,'error production-asset-failure'))
     })
@@ -144,9 +144,9 @@ export function productionControls({video:videoFor=newVideo,actives=null,assetKi
  if(stage==='video_render'){
   // 执行中的视频任务覆盖哪些分片：指定分片、指定集或全部；补缺时已出候选的分片不再算生成中。
   // 执行中和排队的视频任务都算：任一任务覆盖该分片即显示生成中。
-  const jobs=(actives||(active?[active]:[])).filter(row=>row?.task?.node_type==='video_render').map(row=>row.task.metadata?.options||{})
+  const jobs=(actives||(active?[active]:[])).filter(row=>row?.task?.node_type==='video_render').map(row=>({...row.task.metadata?.options,episode_ids:row.task.metadata?.episode_ids}))
   const episodeOf=clip=>project.shot_design.shots.find(shot=>shot.id===clip.sources[0]?.shot_id)?.episode_id??null
-  const generating=clip=>jobs.some(job=>(!job.unit_id||job.unit_id===clip.id||episodeOf(clip)===job.unit_id)&&(!!job.regenerate||!project.videos.some(v=>v.clip_id===clip.id)))
+  const generating=clip=>jobs.some(job=>(!job.unit_id&&(!job.episode_ids||job.episode_ids.includes(episodeOf(clip)))||job.unit_id===clip.id||episodeOf(clip)===job.unit_id)&&(!!job.regenerate||!project.videos.some(v=>v.clip_id===clip.id)))
   const clipButton=clip=>{if(!generating(clip))return button('生成/重生成此分片',()=>run('video_render',{unit_id:clip.id,regenerate:true}));const b=element('button','生成中…','production-generating');b.type='button';b.disabled=true;b.setAttribute('aria-busy','true');const spinner=element('span','','original-summary-loading');spinner.setAttribute('aria-hidden','true');b.prepend(spinner);return b}
   for(const clip of shownClips){const card=element('article','','production-card');card.append(element('h4',`分片 ${clip.sequence} · ${clip.duration_seconds}秒`))
    card.append(inputFile('导入视频候选','video/*',base64=>command({kind:'video_import',stage:'video_render',clip_id:clip.id,base64})),clipButton(clip))

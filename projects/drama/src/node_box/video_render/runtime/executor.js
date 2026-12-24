@@ -8,22 +8,30 @@ import {probeBytes} from '../../../shared/media/media.js'
 import {upsert} from '../../../shared/text/source.js'
 import {clipEpisodeId} from '../../clip_arrangement/runtime/pipeline.js'
 
+/** 分片和提示词与提交时一致就用提交时的整份资料；任务停止后改过提示词再继续时，用当前资料。 */
+function sameInput(submitted,current,clipId){
+  const input=project=>{const {sequence:_sequence,transition:_transition,...clip}=project.clip_arrangement.clips.find(row=>row.id===clipId)||{};return JSON.stringify([clip,project.video_prompt.items.find(row=>row.clip_id===clipId)])}
+  return input(submitted)===input(current)
+}
 /** 视频盒子：分片/声音预检、调用视频模型、下载技术校验，等待人工选用。 */
 export class VideoProductionExecutor extends UnitProductionExecutor {
   constructor(service){super(service,['video_render'])}
-  async createUnits(ctx,project,input){
-    if(project.node_states.video_prompt.status!=='confirmed')throw new TypeError('请先完成并确认视频提示词；未通过或人工修改后请点“人工通过”')
+  /** 提交任务时的项目：排队和生成期间改动共用资产或重画图片，不影响已提交的视频。 */
+  async submitted(id,ref,current){return ref?readJSON(this.projects,id,ref):current}
+  async createUnits(ctx,current,input){
+    const snapshot_ref=ctx.task.metadata.snapshot_ref,project={...await this.submitted(current.basic_info.id,snapshot_ref,current),videos:current.videos}
+    if(project.node_states.video_prompt.status!=='confirmed'&&!ctx.task.metadata.prompts_confirmed)throw new TypeError('请先完成并确认视频提示词；未通过或人工修改后请点“人工通过”')
     const selected=clip=>!input.unit_id||clip.id===input.unit_id||clipEpisodeId(project,clip)===input.unit_id
     if(input.unit_id&&!project.clip_arrangement.clips.some(selected))throw new TypeError('指定分片不存在')
     if(ctx.task.metadata.instruction?.trim())throw new TypeError('请先在视频提示词步骤应用补充意见，再生成视频')
     const clips=project.clip_arrangement.clips.filter(clip=>selected(clip)&&(input.regenerate||!project.videos.some(v=>v.clip_id===clip.id)))
     for(const clip of clips){const prompt=project.video_prompt.items.find(row=>row.clip_id===clip.id);if(!prompt)throw new TypeError('分片缺少已保存提示词');const unit=promptContext(project,clip);validateStoredReferences(unit,prompt);parsePrompt(unit,(await this.projects.documents.readArtifact(project.basic_info.id,prompt.prompt_ref)).toString())}
-    return clips.map(clip=>({id:uid('unit'),clip_id:clip.id,take_id:uid('take'),operation_id:uid('op'),has_dialogue:clip.sources.some(s=>project.shot_design.shots.find(shot=>shot.id===s.shot_id).beats.some(b=>s.beat_ids.includes(b.id)&&b.dialogues.length))}))
+    return clips.map(clip=>({id:uid('unit'),snapshot_ref,clip_id:clip.id,take_id:uid('take'),operation_id:uid('op'),has_dialogue:clip.sources.some(s=>project.shot_design.shots.find(shot=>shot.id===s.shot_id).beats.some(b=>s.beat_ids.includes(b.id)&&b.dialogues.length))}))
   }
   requiresConfirmation(ctx,project){return ctx.previousResults.some(s=>s.result?.requires_confirmation)||project.clip_arrangement.clips.some(c=>!project.videos.some(v=>v.clip_id===c.id&&v.status==='approved'))}
   async executeUnit(ctx){
     const unit=await readJSON(this.projects,ctx.task.metadata.project_id,ctx.step.metadata.unit_ref)
-    const service=this.service,{projects,images,models}=service,id=ctx.task.metadata.project_id,project=await projects.documents.read(id),clip=project.clip_arrangement.clips.find(c=>c.id===unit.clip_id),prompt=project.video_prompt.items.find(p=>p.clip_id===clip?.id)
+    const service=this.service,{projects,images,models}=service,id=ctx.task.metadata.project_id,current=await projects.documents.read(id),submitted=await this.submitted(id,unit.snapshot_ref,current),project={...(sameInput(submitted,current,unit.clip_id)?submitted:current),videos:current.videos},clip=project.clip_arrangement.clips.find(c=>c.id===unit.clip_id),prompt=project.video_prompt.items.find(p=>p.clip_id===clip?.id)
     if(!clip||!prompt)throw new TypeError('分片缺少已保存提示词')
     const cached=project.videos.find(v=>v.id===unit.take_id);if(cached){await projects.documents.readArtifact(id,cached.file_ref);return this.acceptUnit(ctx,{saved:true,reused:true,take_id:cached.id,file_ref:cached.file_ref,requires_confirmation:cached.status!=='approved',input_snapshot_ref:cached.input_snapshot_ref})}
     if(ctx.task.metadata.instruction?.trim())throw new TypeError('请先在视频提示词步骤应用补充意见，再生成视频')

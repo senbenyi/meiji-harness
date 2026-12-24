@@ -14,7 +14,7 @@ const sameSet=(a,b)=>a.length===b.length&&new Set(a).size===a.length&&a.every(v=
 
 export class MemoryMaintenance {
   constructor({projects,models,client}){
-    Object.assign(this,{projects,models,client});this.conversations=new MemoryConversations(projects);
+    Object.assign(this,{projects,models,client});this.background=new Map();this.onError=()=>{};this.conversations=new MemoryConversations(projects);
     projects.records.tasks.register('memory_maintenance',{label:'视频创作记忆整理',plan:()=>[step('prepare')],execute:ctx=>this.execute(ctx)})
     if(!projects.records.nodeTypes.some(n=>n.type==='memory_maintenance'))projects.records.nodeTypes.push({type:'memory_maintenance',label:'视频创作记忆整理'})
   }
@@ -36,7 +36,7 @@ export class MemoryMaintenance {
     if(stage&&!projectStages.some(s=>s.id===stage))throw new TypeError('未知制作步骤')
     const request_identity=requestIdentity([action,scope,stage||'',JSON.stringify(turns??null)]),id=requestIdentity(['memory-maintain',context.sessionId,request_id]),old=this.projects.records.tasks.detail(this.projects.records.scope,id)
     if(old){await this.authorize(id,context);if(old.tasks[0].metadata.request_identity!==request_identity)throw new TypeError('同一请求ID不能改变记忆整理输入');return {group_id:id,status:old.status}}
-    if(project&&this.projects.activeExecution(project.basic_info.id))throw Object.assign(new Error('短剧已有执行任务，请结束后整理记忆'),{code:'PROJECT_ACTIVE'})
+    if(project&&this.projects.blockingExecution(project.basic_info.id))throw Object.assign(new Error('短剧已有执行任务，请结束后整理记忆'),{code:'PROJECT_ACTIVE'})
     const actualScope=scope==='effective'?'project':scope,location=await this.projects.memories.location(context,actualScope),data=await this.projects.memories.load(location.path)
     if(turns){if(!project)throw new TypeError('对话整理需要绑定Drama短剧');if(!Array.isArray(turns)||turns.length>1000||turns.some(m=>!['user','assistant'].includes(m.role)||typeof(m.text??m.content)!=='string'))throw new TypeError('对话需为user/assistant文字数组');await this.conversations.append(context,turns)}
     const messages=action==='extract'?await this.conversations.pending(context):[]
@@ -48,16 +48,25 @@ export class MemoryMaintenance {
   }
   async wait(id,signal){if(!id)return {status:'completed',steps:[]};const abort=()=>this.projects.records.tasks.cancel(this.projects.records.scope,id,'会话停止记忆整理');if(signal?.aborted)abort();signal?.addEventListener('abort',abort,{once:true});try{return await this.projects.wait(id)}finally{signal?.removeEventListener('abort',abort)}}
   async cancel(id,context){await this.authorize(id,context);this.projects.records.tasks.cancel(this.projects.records.scope,id,'用户停止记忆整理');return {cancelled:true}}
+  /** 记录对话；达到阈值时在后台整理，不阻塞主Agent回复。制作任务提交前用settled等待，确保新要求进入任务快照。 */
   async observe(options){
     if(!options.sessionId||!Array.isArray(options.messages)||options.purpose&&options.purpose!=='conversation')return
-    const context={sessionId:options.sessionId,source:'api',signal:options.signal};try{await this.projects.context(context.sessionId)}catch(e){if(e.code==='PROJECT_SCOPE')return;throw e}
+    const context={sessionId:options.sessionId,source:'api'};try{await this.projects.context(context.sessionId)}catch(e){if(e.code==='PROJECT_SCOPE')return;throw e}
     const added=await this.conversations.append(context,options.messages)
     const users=added.pending.filter(m=>m.role==='user'),body=users.map(m=>m.text).join('\n')
     if(users.length<3&&body.length<1500&&!/记住|以后.*(?:Drama|短剧)|改为|不再|统一.*风格/i.test(body))return
-    const project=await this.projects.context(context.sessionId);if(this.projects.activeExecution(project.basic_info.id))return
+    const project=await this.projects.context(context.sessionId),id=project.basic_info.id;if(this.background.has(id)||this.projects.blockingExecution(id))return
+    const work=this.extract(context,body).catch(error=>this.onError(error)).finally(()=>this.background.delete(id));this.background.set(id,work)
+  }
+  async settled(projectId,signal){
+    const work=this.background.get(projectId);if(!work)return
+    signal?.throwIfAborted();let abort
+    try{await Promise.race([work,new Promise((_,reject)=>{abort=()=>reject(signal.reason);signal?.addEventListener('abort',abort,{once:true})})])}finally{signal?.removeEventListener('abort',abort)}
+  }
+  async extract(context,body){
     // 工程提炼先读取同一原始对话；短剧提炼成功后才推进共享处理游标。
-    if(/跨短剧|所有短剧|每个短剧|以后.*Drama/i.test(body)){const engineering=await this.run({action:'extract',scope:'engineering'},{...context,source:'api'});const result=await this.wait(engineering.group_id,context.signal);if(result.status!=='completed')return}
-    const started=await this.run({action:'extract',scope:'project'},context);await this.wait(started.group_id,context.signal)
+    if(/跨短剧|所有短剧|每个短剧|以后.*Drama/i.test(body)){const engineering=await this.run({action:'extract',scope:'engineering'},{...context,source:'api'});const result=await this.wait(engineering.group_id);if(result.status!=='completed')return}
+    const started=await this.run({action:'extract',scope:'project'},context);await this.wait(started.group_id)
   }
   async ensure(stage,context){
     let snapshot=await this.projects.memories.capture(context,stage)
@@ -149,11 +158,18 @@ export class MemoryMaintenance {
       return {result:{saved:true,view_id:view.id,summary:view.summary,source_ids:view.source_ids}}
     }
     const plans=[];for(const unit of manifest.units)plans.push(await this.read(id,accepted.get(unit.id)))
-    const proposed=this.commands(input,plans,ctx),unresolved=proposed.filter(c=>c.unresolved).map(c=>c.unresolved),commands=proposed.filter(c=>!c.unresolved);ctx.signal.throwIfAborted();const applied=await this.projects.memories.changeBatch(input.scope,commands,input.revision,context)
+    const proposed=this.commands(input,plans,ctx),unresolved=proposed.filter(c=>c.unresolved).map(c=>c.unresolved),commands=proposed.filter(c=>!c.unresolved);ctx.signal.throwIfAborted()
+    // 后台整理期间主Agent或面板可能已改记忆：无改动则直接完成；有改动则按最新记忆重新提炼一次，不覆盖也不丢失要求。
+    if(input.action==='extract'){
+      const current=await this.projects.memories.load((await this.projects.memories.location(context,input.scope)).path)
+      if(current.revision!==input.revision&&!commands.length)input.revision=current.revision
+      else if(current.revision!==input.revision&&!input.rebased){const nextInput={...input,rebased:true,revision:current.revision,entries:await this.projects.memories.entriesFor(input.scope,context,input.stage)},input_ref=await this.write(id,nextInput);return {result:{rebased:true},nextSteps:(await this.prepare(ctx,nextInput,input_ref)).nextSteps}}
+    }
+    const applied=await this.projects.memories.changeBatch(input.scope,commands,input.revision,context)
     if(input.action==='extract'&&input.scope==='project')await this.conversations.processed(context,input.messages.map(m=>m.id))
     const result={saved:true,changes:applied.changes,revision:applied.revision,conflicts:commands.filter(c=>c.kind==='open_question').length+unresolved.length,unresolved},entries=await this.projects.memories.entriesFor(input.scope,context,input.stage)
     if(commands.length&&(entries.length>8||JSON.stringify(entries.map(e=>e.content)).length>3000)){const nextInput={...input,action:'compress',entries,messages:[]},input_ref=await this.write(id,nextInput),prepared=await this.prepare(ctx,nextInput,input_ref);return {result:{...result,compression_pending:true},nextSteps:prepared.nextSteps}}
     return {result}
   }
-  async dispose(){await this.conversations.dispose()}
+  async dispose(){await Promise.all(this.background.values());await this.conversations.dispose()}
 }

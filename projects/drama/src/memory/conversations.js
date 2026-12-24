@@ -7,7 +7,10 @@ import {memoryDomain} from './service.js'
 const plain=content=>typeof content==='string'?content:Array.isArray(content)?content.filter(b=>b?.type==='text'&&typeof b.text==='string').map(b=>b.text).join('\n'):''
 const same=(a,b)=>a.role===b.role&&a.text===b.text
 
-/** 只记录已绑定Drama会话的可见用户/助手文字；不采集系统、工具和推理。 */
+// 宿主也用user角色注入运行环境、时间和任务报告；source.kind为user或未标来源的才是用户发言。
+const visible=m=>m.role==='assistant'||m.role==='user'&&(!m.source?.kind||m.source.kind==='user')
+
+/** 只记录已绑定Drama会话的可见用户/助手文字；不采集系统、工具、推理和宿主注入内容。 */
 export class MemoryConversations {
   constructor(projects){this.projects=projects;this.queue=createWriteQueue()}
   async location(context){const p=await this.projects.context(context.sessionId,context.projectId);return {project:p,path:join(this.projects.documents.directory(p.basic_info.id),'memory-conversations',requestIdentity(['memory-dialogue',context.sessionId])+'.json')}}
@@ -15,7 +18,7 @@ export class MemoryConversations {
   async append(context,messages){
     await this.location(context)
     return this.queue.run(async()=>{
-      const data=await this.read(context),incoming=messages.filter(m=>['user','assistant'].includes(m.role)).map(m=>({role:m.role,text:plain(m.text??m.content),native_id:typeof m.id==='string'?m.id:null})).filter(m=>m.text.trim())
+      const data=await this.read(context),incoming=messages.filter(visible).map(m=>({role:m.role,text:plain(m.text??m.content),native_id:typeof m.id==='string'?m.id:null})).filter(m=>m.text.trim())
       const hasNative=incoming.length&&incoming.every(m=>m.native_id),fresh=[]
       if(hasNative){for(const m of incoming)if(!data.messages.some(old=>old.native_id===m.native_id&&same(old,m)))fresh.push(m)}
       else{let overlap=0;for(let i=0;i<data.messages.length;i++){let count=0;while(count<incoming.length&&i+count<data.messages.length&&same(data.messages[i+count],incoming[count]))count++;if(count===incoming.length||i+count===data.messages.length)overlap=Math.max(overlap,count)}fresh.push(...incoming.slice(overlap))}

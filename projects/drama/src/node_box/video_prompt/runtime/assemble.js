@@ -2,6 +2,8 @@
 
 const stamp=value=>{const ms=Math.round(value*1000);return `${String(Math.floor(ms/60000)).padStart(2,'0')}:${String(Math.floor(ms/1000)%60).padStart(2,'0')}.${String(ms%1000).padStart(3,'0')}`}
 const sentence=text=>{const value=String(text||'').trim();return !value?'':/[。！？.!?]$/.test(value)?value:value+'。'}
+// 特效是画面信息，写进镜头描述，不能混进环境声；“无”之类的占位不写。
+const visualEffect=text=>/^(?:无|没有|N\/A)[。.]?$/i.test(String(text||'').trim())?'':text
 const unique=list=>[...new Set(list.map(row=>String(row||'').trim()).filter(Boolean))]
 
 /** 按节拍顺序划分镜头：来源镜头变化、或景别/机位/运动变化即切镜；时间为此前节拍时长之和。 */
@@ -27,9 +29,36 @@ function cleanVisual(text){
   .replace(/\s+/g,' ').trim()
 }
 
-function dialogueLine(material,line,mode){
+const nameParts=text=>String(text||'').split(/[\/／]/).map(row=>row.trim()).filter(Boolean)
+/**
+ * 机位和构图里的人物。画面正文用<Subject N>指代同一个人，机位再写名字会被画成另一个人，所以统一成编号；
+ * 两个以上人物同框时，去掉“隔着某人肩膀拍”的写法（某人肩后、过肩、前景虚化的肩和头发），否则那个人会在前景和座位上各出现一次。
+ */
+export function cameraText(clauses,subjects,onScreen){
+ const names=subjects.flatMap(subject=>nameParts(subject.name).map(name=>({name,label:subject.label}))).sort((a,b)=>b.name.length-a.name.length)
+ // “中野站”“中野区”这类地名不是人物。
+ const label=text=>names.reduce((value,row)=>value.replace(new RegExp(row.name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?![站区駅路通町坂])','g'),()=>row.label),text)
+ const texts=clauses.map(clause=>label(String(clause||'').trim())),shoulder=/过肩|越肩/,over=texts.some(text=>shoulder.test(text))
+ const blocked=row=>onScreen.some(item=>row.includes(item))&&(/肩后|肩侧|肩部|肩背|的肩|发侧|后发|发丝/.test(row.replace(/头肩/g,''))||over&&/身后侧|后脑/.test(row))
+ return texts.map(text=>{
+  if(onScreen.length<2||!shoulder.test(text)&&!text.split(/[，,；;。]/).some(blocked))return text
+  return text.split(/[，,；;。]/).map(row=>row.replace(/背面(?:过|越)肩|(?:过|越)肩/g,'').trim()).filter(row=>row&&!blocked(row)).join('，')
+ }).filter(Boolean)
+}
+
+/** 换装文字：只写画面里看得到的部分。近景、特写省掉裤子和鞋，中景省掉鞋，否则镜头会被拉远去拍它们。 */
+export function visibleWardrobe({description='',costume=''},shotSize=''){
+ const parts=text=>String(text||'').split(/[，,；;。]/).map(row=>row.trim()).filter(Boolean)
+ const size=String(shotSize||''),full=/全景|远景|全身/.test(size),close=!full&&/近景|特写|胸/.test(size),shoes=/鞋|靴|袜|脚/,lower=/下身|下装|裤|半身裙/,whole=/连体裤|背带裤|连衣裤/
+ const all=parts(costume),shown=all.filter(row=>full||!shoes.test(row)&&(!close||!lower.test(row)||whole.test(row)))
+ return {hair:parts(description).filter(row=>/发(?!福|胖|育)|刘海|妆/.test(row)&&!/^(?:适?用于|用在)/.test(row)),costume:shown.length?shown:all}
+}
+
+/** 对白前的发声说明：说话人在本片第一次开口时写明是否画外音和固定音色，之后只写这一句的情绪、语速和音量。 */
+function dialogueLine(material,line,mode,{first=false,offScreen=false}={}){
  const speaker=material.speakers.find(row=>row.character_id===line.speaker_id),language=/[\u3400-\u9fff]/.test(line.text)?'Chinese':'Original language'
- const delivery=line.delivery||{},manner=unique([delivery.emotion,delivery.pace&&`语速${delivery.pace}`,delivery.volume&&`音量${delivery.volume}`]).join('，')
+ const delivery=line.delivery||{},voice=String(speaker.voice_profile?.description||'').trim().replace(/[。；;，,\s]+$/,'')
+ const manner=unique([offScreen&&'画外音',first&&voice&&`音色：${voice}`,delivery.emotion,delivery.pace&&`语速${delivery.pace}`,delivery.volume&&`音量${delivery.volume}`]).join('，')
  return `${mode==='reference'&&speaker.subject?speaker.subject+' ':''}${speaker.label}${manner?`（${manner}）`:''}：<d>[${language}] ${line.text}</d>`
 }
 
@@ -54,27 +83,54 @@ export function assemblePrompt(unit,draft,{visual_style=''}={}){
  if(!list)throw new TypeError('H3提示词：prompt.beats须为每个节拍的画面描述数组')
  const total=plan.reduce((sum,row)=>sum+row.beats.length,0),texts=alignVisuals(total,list.map(row=>String(row??'')))
  let at=0
+ // 参考图穿的是另一套衣服时，在人物出现处写明本镜头的衣服和发型；已写过的不重复，换了造型重新写全。
+ const wardrobe=material.wardrobe||[],worn=new Map()
+ const outfit=(row,shotSize)=>{
+  const state=worn.get(row.subject)?.look_id===row.look_id?worn.get(row.subject):{look_id:row.look_id,written:new Set()},shown=visibleWardrobe(row,shotSize)
+  const fresh=list=>list.filter(part=>!state.written.has(part)),hair=fresh(shown.hair),costume=fresh(shown.costume)
+  for(const part of [...hair,...costume])state.written.add(part)
+  worn.set(row.subject,state)
+  return [costume.length&&`穿着${costume.join('，').replace(/下身(?:是|为|穿着?|搭配?)?/g,'')}`,...hair].filter(Boolean).join('，')
+ }
+ const spoken=new Set()
+ const people=unit.mode==='reference'?(material.subjects||[]).filter(subject=>subject.sources?.some(source=>['characters','character_looks'].includes(source.kind))):[]
  const blocks=plan.map((row,index)=>{
+  const onScreen=people.filter(subject=>row.shot.characters?.some(actor=>actor.character_id===subject.asset_id&&actor.presence!=='voice_only')).map(subject=>subject.label)
   const head=index?`[Shot ${index+1}] At ${stamp(row.start)}, `:'[Shot 1] '
-  const first=row.beats[0],camera=sentence(cleanVisual(unique([first.shot_size,first.camera,first.camera_movement,first.composition]).join('，')))
-  const parts=row.beats.map(beat=>{const visual=sentence(cleanVisual(texts[at++]))||sentence(beat.action);return [visual,...beat.dialogues.map(line=>dialogueLine(material,line,unit.mode))].filter(Boolean).join(' ')})
+  const first=row.beats[0],camera=sentence(cleanVisual(unique([first.shot_size,...cameraText([first.camera,first.camera_movement,first.composition],people,onScreen),...row.beats.map(beat=>visualEffect(beat.effects))]).join('，')))
+  const visuals=row.beats.map(beat=>sentence(cleanVisual(texts[at++]))||sentence(beat.action))
+  for(const item of wardrobe.filter(item=>item.shot_id===row.shot.id)){
+   // 画面写的是人物名字时，把第一处换成编号，避免同一人写成两个人。
+   if(!visuals.some(text=>text.includes(item.subject)))for(const name of item.names||[]){const at=visuals.findIndex(text=>text.includes(name));if(at>=0){visuals[at]=visuals[at].replace(name,()=>item.subject);break}}
+   const target=visuals.findIndex(text=>text.includes(item.subject))
+   // 正文没提到该人物时，到它所在来源镜头的最后一段仍未写过才单独补一句。
+   const pending=!worn.has(item.subject)&&!plan.slice(index+1).some(next=>next.shot.id===row.shot.id)
+   if(target<0&&!pending)continue
+   const text=outfit(item,first.shot_size);if(!text)continue
+   if(target<0)visuals[0]=`${item.subject}${text}。${visuals[0]}`
+   else visuals[target]=visuals[target].replace(item.subject,()=>`${item.subject}（${text}）`)
+  }
+  const parts=row.beats.map((beat,beatIndex)=>{const visual=visuals[beatIndex];return [visual,...beat.dialogues.map(line=>{const first=!spoken.has(line.speaker_id);spoken.add(line.speaker_id);return dialogueLine(material,line,unit.mode,{first,offScreen:row.shot.characters?.find(actor=>actor.character_id===line.speaker_id)?.presence==='voice_only'})})].filter(Boolean).join(' ')})
   return head+camera+parts.join(' ')
  })
  const lead=sentence(visual_style)
  const body=[lead,...blocks].filter(Boolean).join('\n')
  const beats=material.shots.flatMap(shot=>shot.beats)
- const soundscape=unique(beats.flatMap(beat=>[beat.effects,beat.soundscape])).join('，')
+ // 环境声逐句相接；末尾固定说明它贯穿全片，有对白时垫在人声下面，否则模型会在两句话之间留出死寂。
+ const soundscape=unique(beats.map(beat=>beat.soundscape)).map(sentence).join('')||'符合画面地点的自然环境声。'
+ const bed=beats.some(beat=>beat.dialogues.length)?'The ambience plays continuously from the first frame to the last, stays underneath the voice, and remains clearly audible in every pause between sentences.':'The ambience is full and clear, and plays continuously from the first frame to the last at the natural level of the location.'
  const music=unique(beats.map(beat=>beat.music)).join('；')
- const sound={overall_soundscape:sentence(soundscape)||'环境声自然。',non_diegetic_music:music||'N/A'}
+ const sound={overall_soundscape:`${soundscape} ${bed}`,non_diegetic_music:music||'N/A'}
  if(unit.mode!=='reference')return {integrated_multimodal_description:body,...sound}
  const appears=label=>{const shots=plan.map((row,index)=>index+1).filter(index=>blocks[index-1].includes(label));return shots.length?shots.map(n=>`[Shot ${n}]`).join(', '):'[Shot 1]'}
  const subject_definitions=[
   ...material.subjects.map(subject=>`${subject.label} is ${subject.name}, shown in ${subject.pictures.join(' and ')}.`),
-  ...material.audio.map(audio=>`${audio.label} provides the voice for ${audio.subject||'unreferenced speaker'} ${audio.speaker}.`),
+  ...material.audio.map(audio=>`${audio.label} is the voice timbre reference for ${audio.subject||'unreferenced speaker'} ${audio.speaker}.`),
  ].join('\n')
- const summary=`[reference generation${material.audio.length?' + audio reference':''}] ${sentence(beats.map(beat=>beat.action).filter(Boolean).join('').slice(0,200))}`.trim()
+ // 摘要只留任务类型：写了画面动作，模型会把它当旁白念出来。
+ const summary=`[reference generation${material.audio.length?' + audio reference':''}]`
  const retention_analysis=[
-  ...material.subjects.map(subject=>`${subject.label} (appears in ${appears(subject.label)}): fully_preserved - appearance, costume and identity.`),
+  ...material.subjects.map(subject=>`${subject.label} (appears in ${appears(subject.label)}): ${wardrobe.some(row=>row.subject===subject.label)?'partially_preserved - only face, body shape and identity are preserved; all clothing in the picture, including inner layers, collar and accessories, and its hairstyle are removed and replaced by those described in the text.':'fully_preserved - appearance, costume and identity.'}`),
   ...material.audio.map(audio=>`${audio.label}: reference - vocal identity.`),
  ].join('\n')
  return {subject_definitions,summary,retention_analysis,detailed_description:body,...sound}

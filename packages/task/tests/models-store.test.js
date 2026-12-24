@@ -212,3 +212,17 @@ test('节点结束摘要验证停止原因与终态对应，程序规则隔离�
     {type:0,rules:{generate:{base:'规则',supplement:''}}}, {type:1,rules:{}},
   ]) assert.throws(()=>new NodeStateModel(value),{code:'INVALID_TASK'});
 });
+
+test('旧数据库升级为按执行通道限制：保留旧记录，同通道仍只能有一个运行任务', () => {
+  const root = mkdtempSync(join(tmpdir(), 'task-lane-')), path = join(root, 'tasks.sqlite');
+  try {
+    const old = new SQLiteTaskStore(path);
+    old.database.exec(`DROP INDEX agent_one_running_lane; CREATE UNIQUE INDEX agent_one_running_task ON agent_tasks(scope) WHERE json_extract(data,'$.task_status')='running'`);
+    const data = historyFixture(3); data.tasks.forEach((task, i) => { task.task_status = 'queued'; if (i === 2) task.metadata = { ...task.metadata, lane: 'image' }; });
+    old.transaction('s', state => Object.assign(state, data)); old.close();
+    const store = new SQLiteTaskStore(path), run = i => store.transaction('s', state => { state.tasks[0].task_status = 'running'; }, { groupId: data.groups[i].id });
+    run(0); run(2); assert.throws(() => run(1));
+    assert.equal(store.read('s').tasks.filter(task => task.task_status === 'running').length, 2);
+    store.close();
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

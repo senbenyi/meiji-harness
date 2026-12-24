@@ -76,4 +76,7 @@ test('分片带衔接方式：本集首片开场，同镜头延续，同场景�
  assert.match(clips[1].transition.description,/上一片结尾：推门而入/)
  assert.match(clips[2].transition.description,/张飞：站在门口/)
  assert.match(clips[3].transition.description,/“后院”/)
+ // 同一来源镜头里下一片换了景别：按切镜衔接，不要求机位不变。
+ shots[0].beats[0].shot_size='远景';shots[0].beats[1].shot_size='中景'
+ assert.equal(arrangeClips(project)[1].transition.type,'cut')
 })

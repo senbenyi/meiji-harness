@@ -1,4 +1,4 @@
-import { TaskGroupModel, TaskModel, StepModel, createId, terminalTask, terminalStep, text, record, invalid } from '../models/index.js';
+import { taskLane, TaskGroupModel, TaskModel, StepModel, createId, terminalTask, terminalStep, text, record, invalid } from '../models/index.js';
 import { MemoryTaskStore } from '../store/index.js';
 
 const now = () => new Date().toISOString();
@@ -12,7 +12,8 @@ const stopTask = (snapshot, task, status, reason) => {
   }
 };
 
-/** 通用调度入口；scope、节点执行计划、业务执行和写回全部由接入方提供。 */
+/** 通用调度入口；scope、节点执行计划、业务执行和写回全部由接入方提供。
+ * 同一 scope 内按节点的 lane 分执行通道：同通道依次执行，不同通道互不等待；未声明 lane 的节点共用默认通道。lane 可以是固定名称，也可以是按任务返回名称的函数。 */
 export class TaskManager {
   #nodes = new Map();
   #running = new Map();
@@ -23,15 +24,20 @@ export class TaskManager {
     this.#automatic = autoStart;
     for (const [type, definition] of Object.entries(nodes)) this.register(type, definition);
   }
-  register(type, { label = type, plan, execute, commit } = {}) {
-    text(type, 'node_type', true); text(label, 'label', true);
+  register(type, { label = type, lane = '', plan, execute, commit } = {}) {
+    text(type, 'node_type', true); text(label, 'label', true); if (typeof lane !== 'function') text(lane, 'lane');
     if (this.#nodes.has(type)) throw new Error(`节点类型已注册：${type}`);
     if (typeof plan !== 'function' || typeof execute !== 'function' || (commit !== undefined && typeof commit !== 'function')) invalid('node', '需提供 plan、execute，可选同步 commit');
     if (commit?.constructor.name === 'AsyncFunction') invalid('commit', '必须为同步函数');
-    this.#nodes.set(type, { label, plan, execute, commit });
+    this.#nodes.set(type, { label, lane, plan, execute, commit });
     return this;
   }
   nodeTypes() { return [...this.#nodes].map(([type, node]) => ({ type, label: node.label })); }
+  #entries(scope) { return [...this.#running.values()].filter(entry => entry.scope === scope); }
+  #queued(scope, lane) {
+    return this.store.read(scope, { steps: false, activeOnly: true }).tasks
+      .filter(t => t.task_status === 'queued' && taskLane(t) === lane).sort((a, b) => a.queue_order - b.queue_order)[0];
+  }
   #requireOpen() { if (this.#closed) throw new Error('任务管理器已关闭'); }
   submit(scope, { group = {}, tasks } = {}) {
     this.#requireOpen(); text(scope, 'scope', true);
@@ -42,11 +48,16 @@ export class TaskManager {
       const task = new TaskModel({ source: bundle.source, ...fields, group_id: bundle.id, group_seq: index + 1, task_status: 'queued', started_at: null, ended_at: null }).toJSON();
       const node = this.#nodes.get(task.node_type);
       if (!node) invalid('node_type', `未注册：${task.node_type}`);
+      const lane = typeof node.lane === 'function' ? node.lane(structuredClone(task)) : node.lane;
+      text(lane, 'lane');
+      if (lane) task.metadata.lane = lane;
       const plan = node.plan(structuredClone(task));
       if (!Array.isArray(plan) || !plan.length) invalid('plan', '需为非空步骤数组');
       const steps = plan.map((step, i) => new StepModel({ ...step, task_id: task.id, seq: i + 1, step_status: 'ready', prompt: null, http: [], result: null, started_at: null, ended_at: null }).toJSON());
       return { task, steps };
     });
+    // 组内任务有先后依赖，不能分到会同时执行的通道。
+    if (new Set(prepared.map(({ task }) => taskLane(task))).size > 1) invalid('tasks', '同一任务组的节点必须属于同一执行通道');
     this.store.transaction(scope, snapshot => {
       if (this.store.hasGroup(scope, bundle.id)) invalid('group.id', '任务组已存在');
       let order = this.store.queueTail(scope);
@@ -77,21 +88,25 @@ export class TaskManager {
   }
   start(scope) {
     this.#requireOpen(); text(scope, 'scope', true);
-    if (this.#running.has(scope)) return;
-    const entry = { controller: null, taskId: null, groupId: null, promise: null };
-    this.#running.set(scope, entry);
+    const queued = this.store.read(scope, { steps: false, activeOnly: true }).tasks.filter(t => t.task_status === 'queued');
+    for (const lane of new Set(queued.map(taskLane))) this.#startLane(scope, lane);
+  }
+  #startLane(scope, lane) {
+    const key = JSON.stringify([scope, lane]);
+    if (this.#running.has(key)) return;
+    const entry = { scope, lane, controller: null, taskId: null, groupId: null, promise: null };
+    this.#running.set(key, entry);
     let completed = false;
     entry.promise = Promise.resolve().then(async () => { await this.#loop(scope, entry); completed = true; }).finally(() => {
-      this.#running.delete(scope);
+      this.#running.delete(key);
       // 最后一项结束与释放执行上下文之间，仍可能有新组入队。
-      if (completed && !this.#closed && this.#automatic
-        && this.store.read(scope, { steps: false, activeOnly: true }).tasks.some(t => t.task_status === 'queued')) this.start(scope);
+      if (completed && !this.#closed && this.#automatic && this.#queued(scope, lane)) this.#startLane(scope, lane);
     });
     // 避免无人调用 idle 时未处理 rejection；idle 仍能收到原失败。
     entry.promise.catch(() => {});
   }
   async idle(scope) {
-    while (this.#running.has(scope)) await this.#running.get(scope).promise;
+    for (let entries; (entries = this.#entries(scope)).length;) await Promise.all(entries.map(entry => entry.promise));
   }
   cancel(scope, groupId, reason = '用户取消') {
     text(reason, 'reason', true);
@@ -99,8 +114,7 @@ export class TaskManager {
     this.store.transaction(scope, snapshot => {
       for (const task of snapshot.tasks.filter(t => t.group_id === groupId)) stopTask(snapshot, task, 'cancelled', reason);
     }, { groupId });
-    const entry = this.#running.get(scope);
-    if (entry?.groupId === groupId) entry.controller?.abort(new Error(reason));
+    this.#entries(scope).find(entry => entry.groupId === groupId)?.controller?.abort(new Error(reason));
   }
   continueGroup(scope, groupId) {
     this.#requireOpen();
@@ -116,7 +130,7 @@ export class TaskManager {
   }
   recover(scope) {
     this.#requireOpen();
-    if (this.#running.has(scope)) throw new Error('不能恢复正在运行的 scope');
+    if (this.#entries(scope).length) throw new Error('不能恢复正在运行的 scope');
     this.store.transaction(scope, snapshot => {
       const groups = new Set();
       for (const task of snapshot.tasks.filter(t => t.task_status === 'running')) {
@@ -129,9 +143,9 @@ export class TaskManager {
   async dispose() {
     if (this.#closed) return;
     this.#closed = true;
-    const entries = [...this.#running];
-    for (const [scope, entry] of entries) if (entry.groupId) this.cancel(scope, entry.groupId, '任务管理器关闭');
-    await Promise.all(entries.map(([, entry]) => entry.promise));
+    const entries = [...this.#running.values()];
+    for (const entry of entries) if (entry.groupId) this.cancel(entry.scope, entry.groupId, '任务管理器关闭');
+    await Promise.all(entries.map(entry => entry.promise));
     // store 生命周期由接入方管理，允许新管理器用同一存储恢复排队任务。
   }
   #stepRecord(scope, taskId, stepId, change, nextSteps = []) {
@@ -202,7 +216,7 @@ export class TaskManager {
   }
   async #loop(scope, entry) {
     while (!this.#closed) {
-      const task = this.store.read(scope, { steps: false, activeOnly: true }).tasks.filter(t => t.task_status === 'queued').sort((a, b) => a.queue_order - b.queue_order)[0];
+      const task = this.#queued(scope, entry.lane);
       if (!task) return;
       const node = this.#nodes.get(task.node_type);
       entry.controller = new AbortController(); entry.taskId = task.id; entry.groupId = task.group_id;

@@ -23,6 +23,7 @@ function author({generate,review}={}){return async(body,ctx)=>{
 }}
 const operation=(row,values={})=>({action:'add',key:'tone',title:'张飞表达',content:'张飞保持沉稳，不要大喊。',kind:'decision',stages:[],target_ids:[],evidence:[{turn_id:row.turn_id,quote:row.text}],...values})
 async function put(f,key,content,kind='preference'){const read=await f.projects.memories.read('project',{},f.context);return f.projects.memories.change('project',{key,title:key,content,kind,stages:[],expected_revision:read.revision,user_quote:content.slice(0,2000)},f.context)}
+const settled=async f=>f.production.memoryMaintenance.settled((await f.project()).basic_info.id)
 async function run(f,input){const started=await f.production.memoryMaintenance.run({...input,request_id:randomUUID()},f.context),detail=await f.production.memoryMaintenance.wait(started.group_id);assert.equal(detail.status,'completed',detail.reason);return detail}
 
 test('用户对话提炼保留引文，助手/代码内容不自动成为决定；重复窗口与消息ID去重',async t=>{
@@ -40,7 +41,7 @@ test('错误用户引文被程序拒绝，独立审核可要求修订且不继�
 
 test('工程仅提炼明确跨Drama偏好；宿主观察按阈值自动执行且不重复',async t=>{
  const f=await fixture(t,{author:author({generate:({catalog,unit})=>({operations:catalog.scope==='engineering'?[operation(unit.rows[0],{key:'music',title:'配乐偏好',kind:'preference',content:'所有Drama短剧都不要背景音乐。',global_quote:unit.rows[0].text})]:[]})})}),options={sessionId:null,purpose:'conversation',messages:[{id:'u-global',role:'user',content:'以后所有Drama短剧都不要背景音乐。'}]};options.sessionId=f.context.sessionId
- await f.production.memoryMaintenance.observe(options);assert.equal((await f.projects.memories.read('engineering',{},f.context)).total,1);assert.equal((await f.projects.memories.read('project',{},f.context)).total,0);const count=f.requests.length;await f.production.memoryMaintenance.observe(options);assert.equal(f.requests.length,count)
+ await f.production.memoryMaintenance.observe(options);await settled(f);assert.equal((await f.projects.memories.read('engineering',{},f.context)).total,1);assert.equal((await f.projects.memories.read('project',{},f.context)).total,0);const count=f.requests.length;await f.production.memoryMaintenance.observe(options);await settled(f);assert.equal(f.requests.length,count)
  await f.production.memoryMaintenance.observe({...options,sessionId:'other-plugin'});assert.equal(f.requests.length,count)
 })
 
@@ -95,4 +96,34 @@ test('续接旧任务保留原快照，不为后来新增的长记忆启动压�
 test('同批重复要求只存一项并合并来源，大量来源引文不会阻断正文读取',async t=>{
  const f=await fixture(t,{author:author({generate:({unit})=>({operations:[operation(unit.rows[0])]})})});await run(f,{action:'extract',scope:'project',turns:[{role:'user',text:'记住张飞沉稳，不要大喊。'},{role:'assistant',text:'已记录'},{role:'user',text:'再次强调张飞沉稳，不要大喊。'}]});const data=await f.projects.memories.entriesFor('project',f.context);assert.equal(data.length,1);assert.equal(data[0].source.citations.length,2)
  const source={...data[0],source:{...data[0].source,citations:Array.from({length:200},(_,i)=>({turn_id:'u'+i,quote:'用户原文'.repeat(300)}))}},view=modelMemoryEntry(source);assert.equal(view.content,source.content);assert.equal(view.source.citation_count,200);assert.ok(JSON.stringify(view).length<16000);assert.equal(source.source.citations.length,200)
+})
+
+test('宿主以user角色注入的环境说明、时间和任务报告不算用户发言，不触发整理',async t=>{
+ const f=await fixture(t),memory=f.production.memoryMaintenance,inject=kind=>({id:kind,role:'user',source:{kind},content:'记住：'+'环境说明。'.repeat(400)})
+ await memory.observe({sessionId:f.context.sessionId,purpose:'conversation',messages:[{id:'u1',role:'user',source:{kind:'user'},content:'开始剧本改编'},inject('runtime-context'),inject('time-context'),inject('drama-box-report')]});await settled(f)
+ assert.deepEqual((await memory.conversations.read(f.context)).messages.map(m=>m.text),['开始剧本改编']);assert.equal(f.requests.length,0)
+})
+
+test('达到阈值后整理在后台进行，不阻塞主Agent；制作任务等整理结束再提交',async t=>{
+ let release,entered;const gate=new Promise(resolve=>{release=resolve}),started=new Promise(resolve=>{entered=resolve})
+ const f=await fixture(t,{author:author({generate:async({unit})=>{entered();await gate;return {operations:[operation(unit.rows[0])]}}})}),memory=f.production.memoryMaintenance,id=(await f.project()).basic_info.id
+ await memory.observe({sessionId:f.context.sessionId,purpose:'conversation',messages:[{id:'u1',role:'user',content:'记住：张飞保持沉稳，不要大喊。'}]});await started
+ assert.equal((await f.projects.memories.read('project',{},f.context)).total,0)
+ await assert.rejects(memory.settled(id,AbortSignal.timeout(20)))
+ let submitted=false;const stage=f.production.run('source_analysis',{},{...f.context,requestId:randomUUID()}).then(value=>{submitted=true;return value})
+ await new Promise(resolve=>setTimeout(resolve,50));assert.equal(submitted,false)
+ release();await stage;assert.equal((await f.projects.memories.read('project',{},f.context)).total,1)
+})
+
+test('后台整理期间记忆被改动：按最新记忆重核一次，保留两边内容；没有新内容时直接完成',async t=>{
+ const changes=[['music','本剧不要背景音乐。'],['light','本剧以暖光为主。']];let rounds=0
+ const f=await fixture(t,{author:author({generate:async({unit,existing})=>{
+  rounds++;const wants=unit.rows[0].text.includes('张飞')
+  if(changes.length===(wants?2:1))await put(f,...changes.shift(),'constraint')
+  return {operations:wants&&!existing.some(e=>e.key==='tone')?[operation(unit.rows[0])]:[]}
+ }})}),journal=f.production.memoryMaintenance.conversations,keys=async()=>(await f.projects.memories.read('project',{},f.context)).entries.map(e=>e.key).sort()
+ await journal.append(f.context,[{id:'u1',role:'user',content:'记住：张飞保持沉稳，不要大喊。'}]);await run(f,{action:'extract'})
+ assert.deepEqual(await keys(),['music','tone']);assert.equal(rounds,2);assert.equal((await journal.pending(f.context)).length,0)
+ await journal.append(f.context,[{id:'u2',role:'user',content:'剧本满意，继续。'}]);await run(f,{action:'extract'})
+ assert.deepEqual(await keys(),['light','music','tone']);assert.equal(rounds,3);assert.equal((await journal.pending(f.context)).length,0)
 })

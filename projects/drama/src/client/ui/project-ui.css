@@ -485,7 +485,7 @@ header,main,[role=status]{padding:16px}header{display:flex;align-items:center;ju
 .production-workspace .production-image-import{display:grid;place-items:center;width:96px;height:112px;min-height:0;padding:6px;background:transparent;cursor:pointer;white-space:pre-line;text-align:center;font-size:12px;line-height:1.5}
 .production-workspace .production-image-import:hover,.production-workspace .production-image-import:focus-visible{border-color:#dfc196;color:#dfc196}
 .production-workspace .production-image-requirement{display:block;width:100%;box-sizing:border-box;margin:0 0 10px;padding:8px 10px;border:1px solid #343a44;border-radius:6px;background:transparent;color:inherit;font:inherit}
-/* 参考图面板的卡位：参考图、基础图、实际图，各自带操作。 */
+/* 参考图面板的卡位：参考图、实际图，各自带操作。 */
 .production-workspace .production-image-strip>.production-image-slot{flex:0 0 150px;display:flex;flex-direction:column;gap:4px}
 .production-workspace .production-image-slot[data-slot=reference]{padding-right:10px;margin-right:2px;border-right:1px dashed #2a2f38;flex-basis:160px}
 .production-workspace .production-image-slot img{width:150px;height:170px}
@@ -507,3 +507,13 @@ header,main,[role=status]{padding:16px}header{display:flex;align-items:center;ju
 .production-look-prop button{padding:0 6px;line-height:1.4}
 /* 分片生成中的按钮：禁用但保持可读，前置加载圈。 */
 .production-generating{display:inline-flex;align-items:center;gap:6px}.production-generating:disabled{opacity:.85;cursor:progress}
+
+/* 剧本创作页 */
+.library-heading h2{margin-left:12px}
+.script-writer textarea{resize:vertical;line-height:1.6}
+.script-writer-options{display:flex;gap:12px}.script-writer-options>div{flex:1;min-width:0}
+.script-writer>.workflow-generation-row{margin-top:16px}
+.script-writer-result{margin-top:16px;padding-top:4px;border-top:1px solid #383a41}
+.script-writer .script-writer-body{min-height:50vh}
+.script-writer .script-save{margin-top:14px}
+.script-writer .error{overflow-wrap:anywhere}

@@ -26,7 +26,7 @@ test('资产设定节点位于剧本改编与文字分镜之间，模型契约�
  assert.equal(ids.indexOf('asset_design'),ids.indexOf('script_adaptation')+1);assert.equal(ids.indexOf('shot_design'),ids.indexOf('asset_design')+1)
  for(const action of ['generate','revise']){
   const schema=outputContract('asset_design',{},action)
-  assert.deepEqual(Object.keys(schema.properties),['assets']);assert.deepEqual(Object.keys(schema.properties.assets.properties),['characters','clothing','props','scenes','character_looks'])
+  assert.deepEqual(Object.keys(schema.properties),['assets','updated_assets']);assert.deepEqual(Object.keys(schema.properties.assets.properties),['characters','clothing','props','scenes','character_looks'])
   const check=value=>{if(!value||typeof value!=='object')return;for(const [key,item]of Object.entries(value)){assert.ok(key!=='id'&&!/_(id|ids|ref)$/.test(key),key);check(item)}};check(schema)
  }
  parseCandidate('asset_design',{},{assets:definitions()})
@@ -155,4 +155,21 @@ test('一个节拍只写一个机位：机位字段里写了切换的分镜被�
  const shots=camera=>({assets:{characters:[],clothing:[],props:[],scenes:[],character_looks:[]},shots:[{id:'shot_1',sequence:1,revision:1,script_revision:1,scene_id:null,area:'',background:'',lighting:'',camera_side:'',extras:'',characters:[],props:[],reference_images:[],beats:[beat(camera)]}]})
  assert.throws(()=>applyShots(structuredClone(next),{episode_id:'episode_one'},shots('正面平拍，随后切到手部特写')),/镜头 1 节拍 1 的机位里写了切换。一个节拍只写一个机位/)
  const saved=structuredClone(next);applyShots(saved,{episode_id:'episode_one'},shots('正面平拍'));assert.equal(saved.shot_design.shots[0].beats[0].camera,'正面平拍')
+})
+
+test('按集执行资产设定：用户要求修改的已有资产列入updated_assets后真正改写，图片保留；没改到或没说明时退回，不报完成',async()=>{
+ const p=project(),[unit]=await prepareText({},p,{unit_id:'episode_one'}),hall={name:'武家堂屋',description:'霓虹招牌层层叠叠',layout:'方桌居中',entrances:'正门',landmarks:'神龛'}
+ const same={name:'武家堂屋',description:'描述',layout:'方桌居中',entrances:'正门',landmarks:'神龛'},output=(scene,updated_assets)=>({assets:{characters:[],clothing:[],props:[],scenes:[scene]},...(updated_assets?{updated_assets}:{})}),asked={instruction:'把武家堂屋改成霓虹招牌'}
+ parseCandidate('asset_design',unit,{assets:{...output(hall).assets,character_looks:[]},updated_assets:['武家堂屋']},'revise')
+ const candidate=compileCandidate(unit,p,output(hall,['武家堂屋']),asked),next=structuredClone(p);next.asset_library.scenes[0].image_ids.push('img_new')
+ applyCandidate(next,unit,candidate);assertProjectDocument(next)
+ assert.deepEqual(next.asset_library.scenes.map(row=>[row.id,row.description,row.image_ids]),[['hall','霓虹招牌层层叠叠',['img_hall','img_new']]])
+ assert.throws(()=>compileCandidate(unit,p,output(hall),asked),/“武家堂屋”的定义与原文不同，但没有列入updated_assets/)
+ assert.throws(()=>compileCandidate(unit,p,output(hall),{action:'revise'}),/没有列入updated_assets/)
+ assert.throws(()=>compileCandidate(unit,p,output(same,['武家堂屋']),asked),/与原文完全相同/)
+ assert.throws(()=>compileCandidate(unit,p,output(same,['紫石街']),asked),/“紫石街”没有在assets里写出/)
+ assert.equal(compileCandidate(unit,p,output(hall)).assets.scenes[0].description,'描述','没有修改要求时保留原定义')
+ // 改人物只换文字和声音描述，声线样本不变。
+ const person=compileCandidate(unit,p,{assets:{characters:[{name:'武松',description:'三十岁男子',voice_description:'清亮'}],clothing:[],props:[],scenes:[]},updated_assets:['武松']},asked),after=structuredClone(p)
+ applyCandidate(after,unit,person);assertProjectDocument(after);assert.deepEqual(after.asset_library.characters[0].voice_profile,{description:'清亮',reference_audio_ref:'artifacts/voice.wav',revision:2});assert.equal(after.asset_library.characters[0].description,'三十岁男子')
 })

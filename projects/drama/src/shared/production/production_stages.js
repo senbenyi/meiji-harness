@@ -53,3 +53,14 @@ export function episodeLength(plan,seconds,episodeCount){
 export function promptTitle(clip,mode){
  return [clip?`分片 ${clip.sequence}`:'分片',clip?`${clip.duration_seconds}秒`:'',({reference:'参考生视频',text:'文生视频',first_frame:'首尾帧'})[mode]||mode].filter(Boolean).join(' · ')
 }
+
+// 任务的执行通道：同一通道依次执行，不同通道同时执行。
+const stageLanes=Object.freeze({asset_preparation:'image',video_render:'video',delivery:'delivery'})
+/** 图片、视频、分集导出各用一条通道；文本和其余程序步骤共用默认通道，一次一个。 */
+export const stageLane=stage=>stageLanes[stage]||''
+/** 人工编辑很快完成，单独一条通道，不排在长时间的生成任务后面。 */
+export const executionLane=task=>task.metadata?.production?stageLane(task.node_type):task.action==='manual_edit'?'manual':''
+/** 不占用文本通道的制作任务：可与文本任务、记忆整理和人工编辑同时进行。 */
+export const isMediaTask=task=>Boolean(task?.metadata?.production&&stageLane(task.node_type))
+/** 任务覆盖的集是否包含该集；没有记录时视为覆盖全部集。 */
+export const coversEpisode=(task,episodeId)=>!task?.metadata?.episode_ids||task.metadata.episode_ids.includes(episodeId)

@@ -67,7 +67,7 @@ test('按节拍组装提示词：每个节拍的画面后接它的对白，机�
  const fields=assemblePrompt(unit,{beats:['[Shot 1] At 00:04.000, 青青开门。','随后切到沁沁走进来。(S1)：<d>[Chinese] 别站着了。</d>']},{visual_style:'写实暖调'})
  const body=fields.integrated_multimodal_description
  assert.match(body,/^写实暖调。\n\[Shot 1\] 全景，正面，固定，居中。青青开门。/);assert.match(body,/\[Shot 2\] At 00:04\.000, 中景，侧面，固定，居中。随后转到沁沁走进来。 \(S1\)（热情，语速缓）：<d>\[Chinese\] 别站着了。<\/d>$/)
- assert.equal(fields.overall_soundscape,'风声。');assert.equal(fields.non_diegetic_music,'N/A');assert.ok(compilePrompt(unit,fields))
+ assert.match(fields.overall_soundscape,/^风声。 The ambience plays continuously .*underneath the voice/);assert.equal(fields.non_diegetic_music,'N/A');assert.ok(compilePrompt(unit,fields))
 })
 
 test('相同机位的相邻节拍合进同一个镜头，各节拍画面按顺序、对白紧跟所属节拍',async()=>{
@@ -77,4 +77,22 @@ test('相同机位的相邻节拍合进同一个镜头，各节拍画面按顺�
  assert.deepEqual(beatPlanView(unit.material).map(row=>[row.beat,row.shot,row.start_seconds]),[[1,1,0],[2,1,3],[3,2,6]])
  const body=assemblePrompt(unit,{beats:['甲开门。','乙进门。','甲微笑。']}).integrated_multimodal_description
  assert.equal(body,'[Shot 1] 中景，正面，固定。甲开门。 (S1)：<d>[Chinese] 来了。</d> 乙进门。\n[Shot 2] At 00:06.000, 近景，正面，固定。甲微笑。')
+})
+
+test('声音写法：摘要不带画面动作，说话人首次开口写明音色和画外音，环境声说明贯穿全片且有对白时垫在人声下',async()=>{
+ const {assemblePrompt}=await import('../src/node_box/video_prompt/runtime/assemble.js')
+ const {compilePrompt}=await import('../src/node_box/video_prompt/runtime/h3_prompt.js')
+ const line=text=>({speaker_id:'c1',text,delivery:{emotion:'有感染力'}})
+ const beat=(text,soundscape)=>({duration_seconds:4,action:'青青走进人群',shot_size:'全景',camera:'正面',camera_movement:'固定',composition:'',effects:'',soundscape,music:'',dialogues:text?[line(text)]:[]})
+ const unit=(beats,presence)=>({mode:'reference',material:{clip:{duration_seconds:8},shots:[{id:'s1',characters:[{character_id:'c1',presence}],beats}],dialogues:beats.flatMap(row=>row.dialogues),speakers:[{character_id:'c1',label:'(S1)',subject:'<Subject 1>',voice_profile:{description:'清脆甜美，咬字清楚。'}}],audio:[{label:'<Audio 1>',speaker:'(S1)',subject:'<Subject 1>'}],pictures:[{label:'<Picture 1>'}],subjects:[{label:'<Subject 1>',name:'青青',pictures:['<Picture 1>'],sources:[]}]}})
+ const narrated=unit([beat('东京有两张时间表。','密集的脚步声和嘈杂的人声'),beat('一张从天黑开始。','电车进站')],'voice_only'),fields=assemblePrompt(narrated,{beats:['人群走过。','电车进站。']})
+ assert.equal(fields.summary,'[reference generation + audio reference]')
+ assert.match(fields.detailed_description,/\(S1\)（画外音，音色：清脆甜美，咬字清楚，有感染力）：<d>\[Chinese\] 东京有两张时间表。<\/d>/)
+ assert.match(fields.detailed_description,/\(S1\)（画外音，有感染力）：<d>\[Chinese\] 一张从天黑开始。<\/d>/)
+ assert.match(fields.overall_soundscape,/^密集的脚步声和嘈杂的人声。电车进站。 .*underneath the voice/)
+ assert.match(fields.subject_definitions,/<Audio 1> is the voice timbre reference for <Subject 1> \(S1\)\./)
+ assert.ok(compilePrompt(narrated,fields))
+ const visible=assemblePrompt(unit([beat('你好。','风声')],'on_screen'),{beats:['青青站定。']});assert.doesNotMatch(visible.detailed_description,/画外音/)
+ const silent=unit([beat('','风声')],'on_screen');silent.material.audio=[]
+ const quiet=assemblePrompt(silent,{beats:['青青站定。']});assert.equal(quiet.summary,'[reference generation]');assert.doesNotMatch(quiet.overall_soundscape,/voice/)
 })

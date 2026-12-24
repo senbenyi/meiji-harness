@@ -521,7 +521,7 @@ test('视频提示词卡片直接显示正文：标题为分片序号、时长�
  const changed=structuredClone(p);changed.node_states.video_prompt.product_revision++;view.update(changed);await tick();assert.equal(reads(),before+1)
 })
 
-test('人物卡片卡位：参考图、基础图、每套造型一个实际图；卡位自带AI生成、导入和编辑，按钮精简且没有声音导入',async t=>{
+test('人物卡片卡位：参考图、每套造型一个实际图；卡位自带AI生成、导入和编辑，按钮精简且没有声音导入',async t=>{
  const {root}=fixture(t),p=shotListProject(),sent=[];let submitted
  const asset=(id,name)=>({id,name,description:name,image_ids:[],selected_image_id:null})
  p.asset_library.clothing=[{...asset('cloth_a','官服'),group_key:''},{...asset('cloth_b','便服'),group_key:''}];p.asset_library.props=[asset('prop_a','手杖')]
@@ -529,20 +529,19 @@ test('人物卡片卡位：参考图、基础图、每套造型一个实际图�
  const view=createProjectDocumentView(root,{project:p,state:{documentStage:'asset_preparation'},save:async value=>{sent.push(value);return p},request:async(path,options)=>{if(path.startsWith('production/')){submitted=JSON.parse(options.body);return {group_id:'group_test'}}return {project:p,total:1,items:[{id:'img_library',url:'/api/drama/images/img_library'}]}}});t.after(()=>view.dispose())
  const cards=[...root.querySelectorAll('[data-asset-kind=characters] .asset-work-card')];assert.deepEqual(cards.map(card=>card.dataset.assetId),['character_private'],'造型不单开卡片')
  const card=cards[0],slots=[...card.querySelectorAll('.production-image-strip > .production-image-slot')]
- assert.deepEqual(slots.map(slot=>[slot.dataset.slot,slot.dataset.slotOwner,slot.querySelector('.production-image-caption').textContent]),[['reference','character_private','参考图'],['base','character_private','基础图 · 待生成'],['actual','look_a','造型1：上朝'],['actual','look_b','造型2：居家']])
+ assert.deepEqual(slots.map(slot=>[slot.dataset.slot,slot.dataset.slotOwner,slot.querySelector('.production-image-caption').textContent]),[['reference','character_private','参考图'],['actual','character_private','人物图（简单衣服） · 待生成'],['actual','look_a','造型1：上朝'],['actual','look_b','造型2：居家 · 用文字换装']])
  assert.deepEqual(slots.map(slot=>[...slot.querySelectorAll('.production-slot-actions button')].map(b=>b.textContent)),[[],['AI生成'],['AI生成','导入','编辑'],['AI生成','编辑']])
  assert.match(slots[2].querySelector('img').getAttribute('src'),/img_1$/,'卡位只显示当前使用的一张图');assert.equal(slots[2].querySelectorAll('img').length,1)
  await slots[2].querySelector('.production-image-remove').onclick();assert.deepEqual(sent.at(-1),{kind:'image_remove',stage:'asset_preparation',target_id:'look_a',image_id:'img_1'})
  const lines=[...card.querySelectorAll('.production-character-look-line')];assert.deepEqual(lines.map(line=>line.firstChild.textContent),['造型1：上朝；基础特征：上朝；衣服：紫色官袍；可选道具：手杖','造型2：居家；基础特征：居家；衣服：未填写'],'造型行只写名称，不显示内部ID');assert.deepEqual(lines.map(line=>line.querySelector('button').textContent),['编辑造型','编辑造型'])
- const texts=[...card.querySelectorAll('button')].map(b=>b.textContent);assert.deepEqual([...card.querySelectorAll('.node-ui-buttons > button')].map(b=>b.textContent),['编辑定义','新增造型','AI生成全部（3 张）'])
+ const texts=[...card.querySelectorAll('button')].map(b=>b.textContent);assert.deepEqual([...card.querySelectorAll('.node-ui-buttons > button')].map(b=>b.textContent),['编辑定义','新增造型'])
  assert.ok(!texts.some(text=>/声线|音色|选用此图|图片库/.test(text)));assert.equal(card.querySelector('input[type=checkbox]'),null);assert.equal(card.querySelector('audio'),null)
  const input=card.querySelector('input.production-image-requirement');assert.equal(input.placeholder,'图片要求');assert.equal(input.previousElementSibling,card.querySelector('.production-image-strip'))
- slots[1].querySelector('[aria-label=AI生成基础图]').click();await tick();assert.equal(submitted.target_id,'character_private');assert.equal(submitted.regenerate,true);assert.equal(Object.hasOwn(submitted,'image_requirement'),false,'未填写时不带图片要求')
+ slots[2].querySelector('[aria-label=AI生成造型1]').click();await tick();assert.equal(submitted.target_id,'look_a');assert.equal(submitted.regenerate,true);assert.equal(Object.hasOwn(submitted,'image_requirement'),false,'未填写时不带图片要求')
  // 生成按钮已触发重绘，重新取当前输入框；更新时带上真实变化，确保会重绘。
  const live=root.querySelector('[data-asset-id=character_private] input.production-image-requirement');live.value=' 换成侧身站立 ';live.oninput();const renamed=structuredClone(p);renamed.basic_info.name+='（改）';view.update(renamed)
  const again=root.querySelector('[data-asset-id=character_private]');assert.equal(again.querySelector('input.production-image-requirement').value,' 换成侧身站立 ','重画后已填内容仍在')
  again.querySelector('[data-slot-owner=look_b] [aria-label=AI生成造型2]').click();await tick();assert.equal(submitted.target_id,'look_b');assert.equal(submitted.image_requirement,'换成侧身站立')
- ;[...again.querySelectorAll('.node-ui-buttons > button')].find(b=>b.textContent==='AI生成全部（3 张）').click();await tick();assert.equal(submitted.character_id,'character_private');assert.equal(submitted.regenerate,false)
  // 参考图：从素材库导入，以及已有参考图时移除。
  again.querySelector('[data-slot=reference] .production-image-empty').click();await tick();[...root.querySelectorAll('.production-import-source button')].find(b=>b.textContent==='从素材库导入').click();await tick()
  await [...root.querySelector('.production-gallery').querySelectorAll('button')].find(b=>b.textContent==='选用此图').onclick();assert.deepEqual(sent.at(-1),{kind:'reference_import',stage:'asset_preparation',target_id:'character_private',image_id:'img_library'})
@@ -701,4 +700,27 @@ test('视频提示词可导出 ComfyUI：没有提示词时不显示，LoRA 默�
  const select=root.querySelector('.production-comfy-export select');select.value='none';select.dispatchEvent(new root.ownerDocument.defaultView.Event('change'))
  assert.equal(new URL(links()[0].href,'http://x').searchParams.get('lora'),'none')
  root.querySelectorAll('.production-episode-tabs [role=tab]')[1].click();assert.deepEqual(links().map(a=>a.textContent),['导出全部 ComfyUI'],'本集没有提示词时只保留全部')
+})
+
+test('文本与参考图同时执行：两个步骤各自显示执行中，并可分别停止',async t=>{
+ const {root}=fixture(t),p=createProjectDocument({id:'p_parallel',name:'并行'}),row=(id,node_type)=>({group:{id},task:{id,node_type,task_status:'running',metadata:{production:true}}}),actives=[row('g_image','asset_preparation'),row('g_text','asset_design')],posts=[]
+ t.mock.method(globalThis,'setInterval',()=>({}));t.mock.method(globalThis,'clearInterval',()=>{})
+ const view=createProjectDocumentView(root,{project:p,state:{documentStage:'asset_design'},sessionId:'s',request:async(path,options)=>{if(options?.method==='POST')posts.push(path);return {project:p,active_execution:actives[0],active_executions:actives}}});t.after(()=>view.dispose());await tick()
+ assert.deepEqual([...root.querySelectorAll('.production-section .node-data-tag')].slice(0,2).map(tag=>tag.textContent),['执行中','执行中'])
+ const press=text=>[...root.querySelectorAll('button')].find(b=>b.textContent===text).onclick()
+ await press('停止当前任务');await press('停止参考图任务')
+ assert.deepEqual(posts,['production-tasks/g_text/cancel','production-tasks/g_image/cancel'])
+})
+
+test('多集多任务：分集视图只标出本集任务，其他任务按名称和集数分别停止，视频执行中仍可人工通过',async t=>{
+ const {root}=fixture(t),p=createProjectDocument({id:'p_multi',name:'多集'}),posts=[]
+ p.script_adaptation.data.episodes=[{id:'ep_1',title:'一',scenes:[]},{id:'ep_2',title:'二',scenes:[]}]
+ p.shot_design.shots=[{id:'s2',episode_id:'ep_2',sequence:1,scene_id:null,characters:[],props:[],beats:[],reference_images:[]}];p.node_states.shot_design.status='draft'
+ const row=(id,node_type,task_status,episode)=>({group:{id},task:{id,node_type,task_status,metadata:{production:true,episode_ids:[episode]}}}),actives=[row('g_1','video_render','running','ep_1'),row('g_2','video_render','queued','ep_2')]
+ t.mock.method(globalThis,'setInterval',()=>({}));t.mock.method(globalThis,'clearInterval',()=>{})
+ const view=createProjectDocumentView(root,{project:p,state:{documentGroup:'episodes',documentStage:'shot_design',documentEpisode:'ep_2'},sessionId:'s',save:async()=>p,request:async(path,options)=>{if(options?.method==='POST')posts.push(path);return {project:p,active_execution:actives[0],active_executions:actives}}});t.after(()=>view.dispose());await tick()
+ const texts=()=>[...root.querySelectorAll('button')].map(b=>b.textContent),press=text=>[...root.querySelectorAll('button')].find(b=>b.textContent===text).onclick()
+ assert.ok(texts().includes('人工通过'));assert.ok(!texts().includes('停止当前任务'))
+ await press('停止：视频与声音（第1集）');await press('取消排队：视频与声音（第2集）')
+ assert.deepEqual(posts,['production-tasks/g_1/cancel','production-tasks/g_2/cancel'])
 })

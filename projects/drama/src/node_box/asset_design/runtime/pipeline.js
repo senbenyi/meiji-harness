@@ -44,20 +44,41 @@ export async function prepareUnit(ctx,project,unit){
   const index=script.episodes.findIndex(episode=>episode.id===unit.episode_id);if(index<0)throw new TypeError('指定集不存在')
   const episode=script.episodes[index],retained=new Set(project.asset_retention.ids),library=Object.fromEntries(designKinds.map(kind=>[kind,project.asset_library[kind].filter(row=>!retained.has(row.id))]))
   const prepared={...unit,context_mode:'complete',read_refs:[],material:{script:{title:script.title,episode_number:index+1,episode_count:script.episodes.length,episodes:[{title:episode.title,scenes:episode.scenes}]},scene_locations:sceneLocations({episodes:[episode]}).map(row=>({...row,scenes:row.scenes.map(text=>text.replace(/^第1集/,`第${index+1}集`))})),asset_library:designView(project.asset_library,{...library,character_looks:looksWithin(project.asset_library,library)}),
-   instruction:`本次只处理第${index+1}集（全剧共${script.episodes.length}集）。script只含这一集的正文，asset_library是全剧已有的资产。提交这一集需要的人物、服装、道具、场景和人物造型：已有资产和已有造型能用的，按原名称列出（定义照抄即可，程序保留原定义、图片和声线，不会改写）；已有资产里没有的才新增定义。已有人物在这一集换了装束时，为该人物新增一套造型（character_looks，character写该人物名称）：description写基础特征（外貌、身材、发型妆容），costume写衣服，props写可选道具名称。这一集用不到的资产不要列出，它们仍留在资产库里供其他集使用。只写名称与文字定义，不生成或复制任何ID、图片引用或版本号。`}}
+   instruction:`本次只处理第${index+1}集（全剧共${script.episodes.length}集）。script只含这一集的正文，asset_library是全剧已有的资产。提交这一集需要的人物、服装、道具、场景和人物造型：已有资产和已有造型能用的，按原名称列出（定义照抄即可，程序保留原定义、图片和声线）；用户要求或审核意见要改某个已有资产的内容时，写出改后的完整定义，并把它的名称列入updated_assets，程序只改写列入的资产，没有要求修改的不要列入；已有资产里没有的才新增定义。已有人物在这一集换了装束时，为该人物新增一套造型（character_looks，character写该人物名称）：description写基础特征（外貌、身材、发型妆容），costume写衣服（按外套、内搭含领口样式、下装、鞋、配饰逐项写全款式、颜色、材质，敞开穿的外套必须写内搭），props写可选道具名称。这一集用不到的资产不要列出，它们仍留在资产库里供其他集使用。只写名称与文字定义，不生成或复制任何ID、图片引用或版本号。`}}
   const unitRef=await this.projects.documents.writeArtifact(project.basic_info.id,JSON.stringify(prepared),{extension:'json'})
   return {unit:prepared,unitRef}
  }
  const prepared={...unit,context_mode:'complete',read_refs:[],material:{script:{title:script.title,episodes:script.episodes.map(({title,scenes})=>({title,scenes}))},scene_locations:sceneLocations(script),asset_library:designView(project.asset_library,designAssets(project.asset_library)),
-  instruction:'完整改编剧本正文、各场地点索引及已有资产定义已提供。提交全剧完整的人物、服装、道具、场景四类资产定义及每个人物的造型（不是局部修改）：已有资产只作参考：符合收录条件的沿用原名称以保留其图片和声线，其余直接不列出，由程序处理它们与现有分镜的关系。每个出镜人物至少一套造型，剧本写明换装时每套装束一套造型，造型只写三部分：description基础特征（外貌、身材、发型妆容），costume衣服，props可选道具（本次定义的道具名称，可为空）；character写所属人物名称。服装资产只收录群像统一服装。只写名称与文字定义，不生成或复制任何ID、图片引用或版本号。'}}
+  instruction:'完整改编剧本正文、各场地点索引及已有资产定义已提供。提交全剧完整的人物、服装、道具、场景四类资产定义及每个人物的造型（不是局部修改）：已有资产只作参考：符合收录条件的沿用原名称以保留其图片和声线，其余直接不列出，由程序处理它们与现有分镜的关系。每个出镜人物至少一套造型，剧本写明换装时每套装束一套造型，造型只写三部分：description基础特征（外貌、身材、发型妆容），costume衣服（按外套、内搭含领口样式、下装、鞋、配饰逐项写全款式、颜色、材质，敞开穿的外套必须写内搭），props可选道具（本次定义的道具名称，可为空）；character写所属人物名称。服装资产只收录群像统一服装。只写名称与文字定义，不生成或复制任何ID、图片引用或版本号。'}}
  const unitRef=await this.projects.documents.writeArtifact(project.basic_info.id,JSON.stringify(prepared),{extension:'json'})
  return {unit:prepared,unitRef}
 }
+/** 资产的文字定义；图片、声线样本由程序维护，不算定义。 */
+const definitionText=({image_ids,selected_image_id,voice_profile,...text})=>JSON.stringify([Object.entries(text).sort(([a],[b])=>a<b?-1:1),voice_profile?.description])
 /** 按名称精确绑定已有资产，保留ID、图片与声线样本；新增资产由程序分配ID。 */
-export function compileCandidate(unit,project,output){
+export function compileCandidate(unit,project,output,{action='generate',instruction=''}={}){
  const {changed}=compileAssets(project,{character_looks:[],...output.assets})
- // 按集执行时已有资产（含已有造型）保持原定义，只接受新增；已有人物的新造型由此追加到该人物名下。
- if(unit.episode_id)return {assets:Object.fromEntries(outputKinds.map(kind=>[kind,changed[kind].map(asset=>project.asset_library[kind].find(row=>row.id===asset.id)||asset)]))}
+ // 按集执行时已有资产（含已有造型）默认保持原定义；只有模型列入updated_assets的才改写。已有人物的新造型由此追加到该人物名下。
+ if(unit.episode_id){
+  const wanted=new Set(output.updated_assets||[]),found=new Set(),same=[],unlisted=[],updated_ids=[]
+  const assets=Object.fromEntries(outputKinds.map(kind=>[kind,changed[kind].map((asset,index)=>{
+   const old=project.asset_library[kind].find(row=>row.id===asset.id),names=[asset.name,output.assets[kind][index].name],listed=names.some(name=>wanted.has(name))
+   if(listed)for(const name of names)found.add(name)
+   if(!old)return asset
+   const differs=definitionText(old)!==definitionText(asset)
+   if(listed&&differs){updated_ids.push(asset.id);return asset}
+   if(listed)same.push(old.name)
+   else if(differs)unlisted.push(old.name)
+   return old
+  })]))
+  const missing=[...wanted].filter(name=>!found.has(name))
+  if(missing.length)throw new TypeError(`updated_assets中的“${missing.join('、')}”没有在assets里写出改后的定义，请补上，或从updated_assets中去掉`)
+  // 首次提交时列为要改、内容却和原文一样，等于没有修改；不能保存后报告完成。
+  if(same.length)throw new TypeError(`“${same.join('、')}”列为要修改，但定义与原文完全相同；请写出改后的完整定义，不需要修改时从updated_assets中去掉`)
+  // 有用户要求或审核意见时，改了定义却没有列入，说明不清楚是要修改还是抄写有出入，退回说明，不悄悄丢弃。
+  if(unlisted.length&&(action==='revise'||String(instruction||'').trim()))throw new TypeError(`已有资产“${unlisted.join('、')}”的定义与原文不同，但没有列入updated_assets；按要求需要修改的请列入，不需要修改的请逐字照抄原定义`)
+  return {assets,updated_ids}
+ }
  return {assets:Object.fromEntries(outputKinds.map(kind=>[kind,changed[kind]]))}
 }
 /** 现有镜头、镜头所用造型和视频提示词声线引用到的资产ID。 */
@@ -92,7 +113,15 @@ export function pruneRetained(document){
 /** 写入本次资产设定；未列出但仍被现有分镜引用的旧资产暂时保留，分镜重新生成后清理。 */
 export function applyCandidate(next,unit,output){
  if(unit.episode_id){
-  for(const kind of outputKinds)for(const asset of output.assets[kind]||[])if(!next.asset_library[kind].some(row=>row.id===asset.id))next.asset_library[kind].push(asset)
+  const updated=new Set(output.updated_ids||[])
+  for(const kind of outputKinds)for(const asset of output.assets[kind]||[]){
+   const index=next.asset_library[kind].findIndex(row=>row.id===asset.id)
+   if(index<0){next.asset_library[kind].push(asset);continue}
+   if(!updated.has(asset.id))continue
+   // 只改写文字定义；图片和声线样本以当前项目为准。
+   const old=next.asset_library[kind][index]
+   next.asset_library[kind][index]={...asset,image_ids:old.image_ids,selected_image_id:old.selected_image_id,...(old.voice_profile?{voice_profile:{...old.voice_profile,description:asset.voice_profile.description}}:{})}
+  }
   if(!designKinds.some(kind=>output.assets[kind].length))throw new TypeError('本集资产不能为空，至少列出本集出现的人物或场景')
   const ids=outputKinds.flatMap(kind=>(output.assets[kind]||[]).map(asset=>asset.id))
   next.asset_retention.ids=next.asset_retention.ids.filter(id=>!ids.includes(id))
