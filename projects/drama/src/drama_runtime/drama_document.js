@@ -195,6 +195,11 @@ const productSchemas = {
         mode: { type: "string", enum: ["text", "reference", "first_frame"] },
         first_image_id: nullable(id),
         last_image_id: nullable(id),
+        // 与上一片如何衔接，由分片编排程序生成；旧数据可缺省。
+        transition: object({
+          type: { type: "string", enum: ["start", "continue", "cut", "scene_change"] },
+          description: string(),
+        }),
       }),
     ),
   }),
@@ -307,6 +312,8 @@ export const projectDocumentSchema = object({
     episode_tolerance: number(),
     // 全剧统一的视觉基调：色调、光线质感、镜头风格；视频提示词共用。
     visual_style: string(),
+    // 是否对AI文本节点做独立审核；缺省视为开启。
+    review_enabled: { type: "boolean" },
   }),
   ...productSchemas,
   node_states: object(
@@ -315,6 +322,8 @@ export const projectDocumentSchema = object({
 });
 
 // 模型使用同一项目Schema的可写内容投影；这些注解不改变落盘字段。
+productSchemas.clip_arrangement.properties.clips.items.required=productSchemas.clip_arrangement.properties.clips.items.required.filter(key=>key!=='transition');
+projectDocumentSchema.properties.basic_info.required=projectDocumentSchema.properties.basic_info.required.filter(key=>key!=='review_enabled');
 const readonlyFields=(schema,keys)=>{for(const key of keys)schema.properties[key]={...schema.properties[key],readOnly:true}};
 const modelName=(schema,key,name)=>{schema.properties[key]={...schema.properties[key],'x-model':{name}}};
 for(const [kind,schema]of Object.entries(productSchemas.asset_library.properties)){
@@ -352,6 +361,7 @@ export function createProjectDocument({
   creation_mode = "剧本",
   aspect_ratio = "9:16",
   output_language = "zh-CN",
+  episode_minutes = 3,
 }) {
   const dimensions = {
       "9:16": [1080, 1920],
@@ -371,7 +381,7 @@ export function createProjectDocument({
       creation_mode,
       aspect_ratio,
       output_language,
-      episode_minutes: 5,
+      episode_minutes,
       episode_tolerance: 0.2,
       visual_style: "",
     },

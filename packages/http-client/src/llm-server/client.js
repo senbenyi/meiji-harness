@@ -51,8 +51,10 @@ async function generateVideo(options) {
   if (typeof data?.url !== 'string' || !data.url || typeof data.task_id !== 'string' || !data.task_id) {
     throw Object.assign(new Error('模型未返回视频'), { status: 502 });
   }
-  assertVideoUrl(data.url);
-  return { taskId: data.task_id, url: data.url };
+  // 服务自己提供下载的视频返回站内路径，按请求地址补全。
+  const target = URL.canParse(data.url, url) ? new URL(data.url, url).href : data.url;
+  assertVideoUrl(target);
+  return { taskId: data.task_id, url: target };
 }
 
 function assertVideoUrl(value) {

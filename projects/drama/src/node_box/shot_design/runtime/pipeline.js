@@ -56,7 +56,8 @@ export function applyCandidate(next,unit,output,files={}){
     pruneClipProducts(next)
 }
 export async function prepareText(projects,project,input){
- if(projectNodeStates(project).script_adaptation.status!=='confirmed'||!project.script_adaptation.data.episodes.length)throw new TypeError('请先确认完整改编剧本')
+ if(!project.script_adaptation.data.episodes.length)throw new TypeError('请先完成剧本改编')
+ if(projectNodeStates(project).script_adaptation.status!=='confirmed')throw new TypeError('剧本改编还没有通过，请到“剧本改编”点“人工通过”，或审核通过后再继续')
  if(!['confirmed','draft'].includes(projectNodeStates(project).asset_design.status)||!project.asset_library.characters.length&&!project.asset_library.scenes.length)throw new TypeError('请先完成资产设定，分镜只引用资产设定中的人物、场景、道具和服装')
  // 分镜按集执行：指定集只做这一集；不指定时逐集各做一次（审核和修改只处理已有分镜的集）。
  const episodes=project.script_adaptation.data.episodes,selected=input.unit_id&&input.unit_id!=='script'?episodes.filter(episode=>episode.id===input.unit_id):episodes.filter(episode=>!(input.revise||input.review)||project.shot_design.shots.some(shot=>shot.episode_id===episode.id))

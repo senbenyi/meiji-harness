@@ -21,7 +21,8 @@ function episodeParts(document,episode){
       asset_images:JSON.stringify(assets.map(asset=>[asset.id,asset.image_ids,asset.selected_image_id,asset.voice_profile?.reference_audio_ref,asset.voice_profile?.revision])),
       // 镜头的全片序号、修订号和参考图绑定由程序维护，不算内容变化。
       shot_design:JSON.stringify(shots.map(({sequence,revision,script_revision,reference_images,...shot})=>shot)),
-      clip_arrangement:JSON.stringify(clips.map(({sequence,...clip})=>clip)),
+      // 衔接说明由程序按来源镜头派生，不算内容变化。
+      clip_arrangement:JSON.stringify(clips.map(({sequence,transition,...clip})=>clip)),
       video_prompt:JSON.stringify(prompts.map(row=>[row.clip_id,row.prompt_ref,row.mode])),
       video_render:JSON.stringify(videos),
     },

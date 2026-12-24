@@ -11,6 +11,21 @@ function find(rows,name,kind,{optional=false}={}){
  if(!matches.length&&!optional)throw new TypeError(`${labels[kind]}名称不存在：${name}。可用名称：${rows.map(row=>row.name).join('、')}；新增资产须在assets中先给出定义`)
  return matches[0]
 }
+// 资产只为出图提供参考图：镜头引用的场景、造型、道具找不到时不阻断分镜，引用留空、原写法保留在文字字段并记日志。
+// 场景名不在资产中但只包含一个已有场景名（如“客厅门口”→“客厅”）时归入该场景。未收录的人物由shotAssetDefinitions补建。
+const note=message=>console.warn(`[分镜] ${message}`)
+const withText=(field,text)=>field?.includes(text)?field:[text,field].filter(Boolean).join('，')
+function sceneOf(rows,name,area,sequence){
+ const exact=rows.filter(row=>row.name===name)
+ if(exact.length===1)return {scene:exact[0],area}
+ const contained=rows.filter(row=>row.name&&name.includes(row.name))
+ if(exact.length===0&&contained.length===1){
+  note(`第${sequence}镜场景“${name}”不在资产中，已归入“${contained[0].name}”，原写法并入区域`)
+  return {scene:contained[0],area:withText(area,name)}
+ }
+ note(`第${sequence}镜场景“${name}”在资产中${exact.length||contained.length>1?'有歧义':'不存在'}，不绑定场景参考图，原写法并入区域`)
+ return {scene:null,area:withText(area,name)}
+}
 const named=(rows,id)=>id===null?null:rows.find(row=>row.id===id)?.name
 const mergedLibrary=(project,candidate)=>Object.fromEntries(kinds.map(kind=>[kind,upsert(structuredClone(project.asset_library[kind]),candidate?.assets[kind]||[])]))
 
@@ -65,19 +80,26 @@ function compileShot(unit,project,library,content,old,sequence){
   let look=null
   if(row.look!==null){
    const scope=library.character_looks.filter(item=>item.character_id===character.id)
-   look=find(scope,row.look,'character_looks',{optional:true})
-   if(!look)throw new TypeError(`造型“${row.look}”不属于人物“${character.name}”或不存在。该人物可用造型：${scope.map(item=>item.name).join('、')}`)
+   look=scope.filter(item=>item.name===row.look).length===1?scope.find(item=>item.name===row.look):null
+   if(!look)note(`第${sequence}镜人物“${character.name}”的造型“${row.look}”不在资产中，不绑定造型参考图，原写法并入开场状态`)
   }
-  return {character_id:character.id,look_id:look?.id||null,presence:row.presence,position:row.position,facing:row.facing,opening_state:row.opening_state,ending_state:row.ending_state}
+  return {character_id:character.id,look_id:look?.id||null,presence:row.presence,position:row.position,facing:row.facing,opening_state:row.look!==null&&!look?withText(row.opening_state,`造型：${row.look}`):row.opening_state,ending_state:row.ending_state}
  })
+ const place=content.scene===null?{scene:null,area:content.area}:sceneOf(library.scenes,content.scene,content.area,sequence)
  return {id:old?.id||uid('shot'),episode_id:unit.episode_id,sequence,revision:old?.revision||1,script_revision:projectNodeStates(project).script_adaptation.product_revision,
-  scene_id:content.scene===null?null:find(library.scenes,content.scene,'scenes').id,area:content.area,background:content.background,lighting:content.lighting,camera_side:content.camera_side,extras:content.extras,characters,
-  props:content.props.map(row=>({prop_id:find(library.props,row.name,'props').id,holder_character_id:row.holder===null?null:find(library.characters,row.holder,'characters').id,opening_state:row.opening_state})),reference_images:old?.reference_images||[],
+  scene_id:place.scene?.id??null,area:place.area,background:content.background,lighting:content.lighting,camera_side:content.camera_side,extras:content.extras,characters,
+  props:content.props.flatMap(row=>{
+   const prop=library.props.filter(item=>item.name===row.name)
+   if(prop.length!==1){note(`第${sequence}镜道具“${row.name}”不在资产中或有歧义，不绑定道具参考图`);return []}
+   const holder=row.holder===null?null:find(library.characters,row.holder,'characters',{optional:true})
+   if(row.holder!==null&&!holder)note(`第${sequence}镜道具“${row.name}”的持有人“${row.holder}”不在资产中，持有人留空`)
+   return [{prop_id:prop[0].id,holder_character_id:holder?.id||null,opening_state:row.opening_state}]
+  }),reference_images:old?.reference_images||[],
   beats:content.beats.map((beat,index)=>({id:old?.beats[index]?.id||uid('beat'),...structuredClone(beat),dialogues:beat.dialogues.map((line,lineIndex)=>({id:old?.beats[index]?.dialogues[lineIndex]?.id||uid('line'),speaker_id:find(library.characters,line.speaker,'characters').id,text:line.text,delivery:structuredClone(line.delivery)}))}))}
 }
 const baseKinds=['characters','clothing','props','scenes']
-/** 分镜只引用资产设定：人物/场景不在分镜定义，已有基础资产不在分镜改写；原样回传的已有定义忽略。 */
-function shotAssetDefinitions(project,assets){
+/** 分镜以资产设定为准：已有基础资产不在分镜改写（回传改写忽略）；新场景忽略；未收录人物补建，保证人物与台词不阻断。 */
+function shotAssetDefinitions(project,assets,shots=[]){
  const current=assetView(project.asset_library),result={...assets}
  for(const kind of baseKinds){
   result[kind]=[]
@@ -85,17 +107,32 @@ function shotAssetDefinitions(project,assets){
    const old=find(project.asset_library[kind],row.name,kind,{optional:true})
    if(old){
     const stored=current[kind].find(item=>item.name===old.name)
-    if(Object.keys(row).every(key=>key==='name'||JSON.stringify(row[key])===JSON.stringify(stored[key])))continue
-    throw new TypeError(`${labels[kind]}“${row.name}”已在资产设定中定义，分镜只按名称引用，不改写定义；需调整请在资产设定中修改`)
+    // 较弱模型常把已有资产连同改写的描述一起回传：分镜本就不改定义，忽略回传、沿用资产设定并记日志，不让整次提交失败。
+    if(!Object.keys(row).every(key=>key==='name'||JSON.stringify(row[key])===JSON.stringify(stored[key])))
+     note(`${labels[kind]}“${row.name}”已在资产设定中定义，回传的改写被忽略，沿用资产设定`)
+    continue
    }
-   if(kind==='characters'||kind==='scenes')throw new TypeError(`${labels[kind]}“${row.name}”不在资产设定中。分镜只引用资产设定中的${labels[kind]}，可用名称：${project.asset_library[kind].map(item=>item.name).join('、')||'无'}；缺少时请先在资产设定中补充`)
+   if(kind==='scenes'){note(`场景“${row.name}”不在资产设定中，分镜不新增场景，忽略该定义`);continue}
+   if(kind==='characters'){
+    note(`人物“${row.name}”不在资产设定中，按分镜给出的定义补建`)
+    result[kind].push({...row,description:row.description||'',voice_description:row.voice_description||stubVoice});continue
+   }
    result[kind].push(row)
   }
  }
+ // 镜头里出现、资产设定和本次定义都没有的人物（出镜人物、说话人、道具持有人、造型所属人物）：补建最简人物，不阻断分镜；没有图片和参考音频，只是缺参考。
+ const known=name=>project.asset_library.characters.some(row=>row.name===name||row.name.split(/[／/]/).map(part=>part.trim()).includes(name))||result.characters.some(row=>row.name===name)
+ const names=[...shots.flatMap(shot=>[...shot.characters.map(row=>row.name),...shot.props.map(row=>row.holder),...shot.beats.flatMap(beat=>beat.dialogues.map(line=>line.speaker))]),...(assets.character_looks||[]).map(row=>row.character)]
+ for(const name of new Set(names.filter(name=>typeof name==='string'&&name.trim())))if(!known(name)){
+  note(`人物“${name}”不在资产设定中，已自动补建（无图片、通用声线）`)
+  result.characters.push({name,description:'分镜中出现、资产设定未收录的人物（自动补建）',voice_description:stubVoice})
+ }
  return result
 }
+const stubVoice='按台词语气自然发声'
 export function compileCandidate(unit,project,output,{action,candidate,mergeRevision}){
- const {library,changed}=compileAssets(project,shotAssetDefinitions(project,output.assets))
+ const shots=action==='revise'?[...output.shot_updates.map(row=>row.shot),...output.shot_additions]:output.shots
+ const {library,changed}=compileAssets(project,shotAssetDefinitions(project,output.assets,shots))
  let result
  if(action==='revise'){
   const ordered=[...candidate.shots].sort((a,b)=>a.sequence-b.sequence)

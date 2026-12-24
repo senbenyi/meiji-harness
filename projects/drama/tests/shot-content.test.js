@@ -24,7 +24,7 @@ test('模型Schema没有ID字段，名称编译为正确人物、造型、持物
  check(candidateView(p,compiled))
 })
 
-test('重做与局部修订保留稳定ID、图片和未修改镜头；审核名称视图无内部字段',()=>{
+test('重做与局部修订保留稳定ID、图片和未修改镜头；审核名称视图无内部字段',t=>{
  const p=project(),raw={assets:empty(),shots:[content(),content()]},unit={segment_id:'segment'}
  const first=compileCandidate(unit,p,raw,{action:'generate'});p.shot_design.shots=structuredClone(first.shots).reverse()
  const savedOrder=p.shot_design.shots.map(shot=>shot.id)
@@ -33,7 +33,9 @@ test('重做与局部修订保留稳定ID、图片和未修改镜头；审核名
  raw.assets.characters=[{name:'武松',description:'描述',voice_description:'低沉'}]
  const second=compileCandidate(unit,p,raw,{action:'generate'})
  assert.deepEqual(second.assets.characters,[],'原样回传的资产设定定义被忽略')
- assert.throws(()=>compileCandidate(unit,p,{...raw,assets:{...empty(),characters:[{name:'武松',description:'保留人物更新说明',voice_description:'沉稳'}]}},{action:'generate'}),/只按名称引用，不改写定义/)
+ const warn=t.mock.method(console,'warn',()=>{}),before=structuredClone(p.asset_library.characters)
+ const kept=compileCandidate(unit,p,{...raw,assets:{...empty(),characters:[{name:'武松',description:'保留人物更新说明',voice_description:'沉稳'}]}},{action:'generate'})
+ assert.deepEqual(kept.assets.characters,[]);assert.deepEqual(p.asset_library.characters,before);assert.match(warn.mock.calls.at(-1).arguments[0],/回传的改写被忽略/)
  assert.deepEqual(p.shot_design.shots.map(shot=>shot.id),savedOrder,'编译不重排已保存的项目对象')
  assert.deepEqual(second.shots.map(s=>s.id),first.shots.map(s=>s.id))
  const patch={assets:empty(),shot_updates:[{shot_number:2,shot:{...content(),beats:content().beats.map(b=>({...b,action:'修正动作'}))}}],shot_additions:[],shot_removals:[],shot_order:[]}
@@ -44,12 +46,14 @@ test('重做与局部修订保留稳定ID、图片和未修改镜头；审核名
  assert.equal(candidateView(p,changed).shots[1].shot_number,2)
 })
 
-test('分镜引用资产设定的人物和场景，新服装、道具和造型由程序建档关联，素材需求程序派生',()=>{
+test('分镜引用资产设定的人物和场景，新服装、道具和造型由程序建档关联，素材需求程序派生',t=>{
+ t.mock.method(console,'warn',()=>{})
  const p=project(),raw={assets:empty(),shots:[content()]}
  raw.assets.characters=[{name:'王婆',description:'茶坊经营者',voice_description:'中年女声'}]
- assert.throws(()=>compileCandidate({segment_id:'segment'},p,raw,{action:'generate'}),/人物“王婆”不在资产设定中/)
+ const defined=compileCandidate({segment_id:'segment'},p,raw,{action:'generate'}).assets.characters
+ assert.deepEqual(defined.map(row=>[row.name,row.voice_profile.description]),[['王婆','中年女声']],'分镜给出的新人物定义按其补建')
  raw.assets.characters=[];raw.assets.scenes=[{name:'茶坊后房',description:'后房',layout:'桌在中间',entrances:'门在左侧',landmarks:'木窗'}]
- assert.throws(()=>compileCandidate({segment_id:'segment'},p,raw,{action:'generate'}),/场景“茶坊后房”不在资产设定中/)
+ assert.deepEqual(compileCandidate({segment_id:'segment'},p,raw,{action:'generate'}).assets.scenes,[],'分镜新增场景被忽略，不阻断')
  raw.assets.scenes=[]
  p.asset_library.characters.push({...asset('wang','王婆'),voice_profile:{description:'中年女声',revision:0,reference_audio_ref:null}})
  p.asset_library.scenes.push({...asset('teahouse','茶坊后房'),layout:'桌在中间',entrances:'门在左侧',landmarks:'木窗'})
@@ -78,11 +82,32 @@ test('名称版修订按冻结序号增删重排，序号错误不改动原候�
  assert.throws(()=>compileCandidate(unit,p,{...change,shot_removals:[{shot_number:99,reason:'错误'}]},{action:'revise',candidate:base}),/序号不存在/)
 })
 
-test('同名歧义、未知名称、错误人物造型归属拒绝，不模糊匹配',()=>{
+test('未收录人物与说话人自动补建；未知道具、造型不阻断，引用留空并保留原写法；同名歧义仍报错',t=>{
+ t.mock.method(console,'warn',()=>{})
  const p=project(),raw={assets:empty(),shots:[content()]},run=()=>compileCandidate({segment_id:'segment'},p,raw,{action:'generate'})
- raw.shots[0].props[0].holder='郓鸽';assert.throws(run,/人物名称不存在/)
+ // 未收录的人物与说话人自动补建最简人物，镜头与台词正常绑定。
+ raw.shots[0].characters[0].name='武大';raw.shots[0].characters[0].look=null;raw.shots[0].beats[0].dialogues[0].speaker='郓鸽'
+ let result=run(),stub=name=>result.assets.characters.find(row=>row.name===name)
+ assert.equal(result.shots[0].characters[0].character_id,stub('武大').id);assert.equal(result.shots[0].beats[0].dialogues[0].speaker_id,stub('郓鸽').id)
+ assert.equal(stub('郓鸽').voice_profile.description,'按台词语气自然发声');assert.deepEqual(stub('郓鸽').image_ids,[])
+ raw.shots[0].characters[0].name='武松';raw.shots[0].characters[0].look='家常';raw.shots[0].beats[0].dialogues[0].speaker='郓哥'
  raw.shots[0].props[0].holder='郓哥';p.asset_library.characters.push({...p.asset_library.characters[1],id:'other_yunge'});assert.throws(run,/名称有歧义/)
- p.asset_library.characters.pop();raw.shots[0].characters[0].name='郓哥';assert.throws(run,/不属于人物/)
+ p.asset_library.characters.pop()
+ raw.shots[0].props=[{name:'不存在的伞',holder:null,opening_state:''}];assert.deepEqual(run().shots[0].props,[])
+ raw.shots[0].characters[0].look='夜行衣';raw.shots[0].characters[0].opening_state='站着'
+ const row=run().shots[0].characters[0];assert.equal(row.look_id,null);assert.equal(row.opening_state,'造型：夜行衣，站着')
+})
+
+test('镜头场景名只包含一个已有场景名时归入该场景；多匹配、无匹配或分镜新增场景不阻断，场景留空并保留原写法',t=>{
+ const warn=t.mock.method(console,'warn',()=>{})
+ const p=project(),raw={assets:empty(),shots:[{...content(),scene:'家中门口',area:'靠门'}]},run=()=>compileCandidate({segment_id:'segment'},p,raw,{action:'generate'})
+ let result=run()
+ assert.equal(result.shots[0].scene_id,'home');assert.equal(result.shots[0].area,'家中门口，靠门')
+ assert.match(warn.mock.calls[0].arguments[0],/第1镜场景“家中门口”.*已归入“家中”/)
+ raw.shots[0].area='家中门口左侧';result=run();assert.equal(result.shots[0].area,'家中门口左侧')
+ raw.shots[0].scene='院子';raw.shots[0].area='';result=run();assert.equal(result.shots[0].scene_id,null);assert.equal(result.shots[0].area,'院子')
+ p.asset_library.scenes.push({...p.asset_library.scenes[0],id:'home_inner',name:'中门'});raw.shots[0].scene='家中门口';result=run();assert.equal(result.shots[0].scene_id,null);assert.equal(result.shots[0].area,'家中门口')
+ raw.assets.scenes=[{name:'后院',description:'新场景',layout:'',entrances:'',landmarks:''}];assert.deepEqual(run().assets.scenes,[])
 })
 
 test('真实制作链模型用名称，程序产生引用，素材生成绑定及视频提示词仍可执行',async t=>{

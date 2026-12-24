@@ -46,8 +46,8 @@ export function nodeDataFormats(stage){
   if(Object.keys(related).length)data=object({...related,...data.properties})
   const result={generate:{type:'json',schema:data},revise:{type:'json',schema:structuredClone(data)}}
   if(target.episode)result.episode={type:'json',schema:writableSchema(source.properties[target.episode].items)}
-  // 提示词按集提交：一次给出本集多个分片的提示词，clip_number是本次输入中的分片序号。
-  if(stage==='video_prompt')result.episode={type:'json',schema:object({prompts:array(object({clip_number:integer,prompt:structuredClone(data.properties.prompt)}))})}
+  // 模型只写每个节拍的画面描述（beats按程序给出的beat_plan逐段），结构、对白和声音由程序组装成H3字段。
+  if(stage==='video_prompt')result.episode={type:'json',schema:object({prompts:array(object({clip_number:integer,prompt:object({beats:array({type:'string'})})}))})}
   if(target.partialArray){
     const item=data.properties[target.partialArray].items,name=target.partialArray.replace(/s$/,''),position=name+'_number'
     const kept=Object.fromEntries(Object.entries(data.properties).filter(([key])=>key!==target.partialArray))

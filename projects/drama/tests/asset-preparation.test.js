@@ -153,3 +153,16 @@ test('准备阶段的原始资料：出图对象、文字定义、图片要求�
  assert.deepEqual(referencePlan(project,'character_looks',look,related,{base_image_id:'img_old'},'grok-image').referenceRows.map(row=>row.image_id),again.reference_images.map(row=>row.image_id))
  const plain=unitMaterials(project,{target_id:'look',requirement:'',base_image_id:'img_old'},'other-model');assert.deepEqual(plain.reference_images,[]);assert.deepEqual(plain.missing,['图片模型 other-model 不支持参考图，本次只按文字生成'])
 })
+
+test('选用Seedance时前面步骤不变，视频生成只发文字，按Seedance官方格式组装：主体、镜头N、台词{}、约束词',async t=>{
+ const f=await fixture(t);for(const stage of ['source_analysis','script_adaptation','shot_design','asset_preparation','clip_arrangement','video_prompt'])await f.run(stage)
+ const before=await f.project();assert.ok(before.clip_arrangement.clips.every(clip=>clip.mode==='reference'));assert.ok(before.video_prompt.items.every(item=>item.mode==='reference'&&item.reference_images.length))
+ await f.run('video_render');const p=await f.project();assert.deepEqual(p.video_prompt,before.video_prompt);assert.deepEqual(p.clip_arrangement,before.clip_arrangement)
+ const sent=f.requests.filter(row=>row.path.startsWith('/videos/'));assert.equal(sent.length,p.clip_arrangement.clips.length)
+ for(const row of sent){
+  assert.equal(row.path,'/videos/seedance');assert.deepEqual(Object.keys(row.body).sort(),['duration','model','prompt','ratio','resolution'])
+  assert.doesNotMatch(row.body.prompt,/<(?:Subject|Picture|Audio) \d+>|\(S\d+\)|\[Shot|At \d{2}:|undefined/)
+  for(const text of ['主体：','张飞穿深色战袍','营帐内部','声线低沉浑厚的成熟男声','镜头1：','{来战！}','保持无字幕，不要生成水印，不要生成Logo。'])assert.ok(row.body.prompt.includes(text),text+'\n'+row.body.prompt)
+ }
+ assert.ok(p.videos.every(take=>take.mode==='text'&&!take.reference_image_ids.length&&!take.voice_references.length))
+})

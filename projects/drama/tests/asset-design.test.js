@@ -83,7 +83,7 @@ assert.deepEqual(next.asset_library.character_looks.map(row=>row.id),['look_used
 
 test('资产设定依赖已确认剧本；分镜依赖资产设定，分镜新增道具服装在资产设定中列名且不改变状态',async()=>{
  const p=project();p.script_adaptation.state.status='draft'
- await assert.rejects(prepareText(null,p,{}),/请先确认完整改编剧本/)
+ await assert.rejects(prepareText(null,p,{}),/剧本改编还没有通过/)
  p.script_adaptation.state.status='confirmed'
  assert.equal((await prepareText(null,p,{})).length,1)
  await assert.rejects(prepareShots(null,p,{}),/请先完成资产设定/)

@@ -33,7 +33,8 @@ export async function modelTurn({ctx,projects,models,unit,unitRef,snapshot,snaps
   const outputText=JSON.stringify(assistant),outputTokens=estimateTokens(outputText)
   if(limits?outputTokens>limits.maxOutputTokens:outputText.length>160000)throw Object.assign(new TypeError(limits?`模型单轮输出约${outputTokens}token，超过所选模型单次输出上限${limits.maxOutputTokens}token，请精简剧本或改为分集修改后重试`:'模型单轮输出超过160000字符，请精简剧本或改为分集修改后重试'),{code:'MODEL_OUTPUT_LIMIT'})
   const {output,validationError,delta,trace:state}=await tools.execute(assistant)
-  const noToolCalls=!assistant.tool_calls?.length
+  // 以执行后的助手消息为准：正文中的完整结果JSON已被当作一次提交，不算空转。
+  const noToolCalls=!delta[0].tool_calls?.length
   const trace={phase,action,...state,messages:delta,validation_error:validationError,no_tool_calls:noToolCalls}
   const traceRef=await projects.documents.writeArtifact(projectId,JSON.stringify(trace),{extension:'json'})
   let idleTurns=noToolCalls?1:0

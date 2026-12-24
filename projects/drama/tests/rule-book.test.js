@@ -54,7 +54,7 @@ test('各节点本地默认规则启动即生效，清空不恢复默认',async(
 
 test('默认规格按段落与列表分别成条，不把整段列表放进一个编辑框',async()=>{
  const book=await defaultRuleBook('video_prompt')
- for(const key of ['完整呈现每个分片','每个分片单独成立','对白逐句','有参考图时','连续动作用一个镜头'])assert.ok(book.generate.some(r=>r.text.startsWith(key)))
+ for(const key of ['本步是组装','先看分片的mode','文本（text）','首尾帧（first_frame）','多模态（reference）','正文组装'])assert.ok(book.generate.some(r=>r.text.startsWith(key)))
  assert.ok([...book.generate,...book.review].every(r=>r.published?.enabled&&!/^\s*(?:[-*]|\d+[.、])\s/.test(r.text)))
 })
 

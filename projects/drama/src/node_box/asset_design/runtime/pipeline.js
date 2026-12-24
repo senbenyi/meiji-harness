@@ -26,7 +26,8 @@ export function sceneLocations(script){
 export function candidateView(project,candidate){const library=Object.fromEntries(outputKinds.map(kind=>[kind,upsert(structuredClone(project.asset_library[kind]),candidate.assets[kind]||[])]));return {assets:designView(library,{character_looks:[],...candidate.assets})}}
 
 export async function prepareText(projects,project,input){
- if(projectNodeStates(project).script_adaptation.status!=='confirmed'||!project.script_adaptation.data.episodes.length)throw new TypeError('请先确认完整改编剧本')
+ if(!project.script_adaptation.data.episodes.length)throw new TypeError('请先完成剧本改编')
+ if(projectNodeStates(project).script_adaptation.status!=='confirmed')throw new TypeError('剧本改编还没有通过，请到“剧本改编”点“人工通过”，或审核通过后再继续')
  if(input.unit_id&&input.unit_id!=='script'){
   // 按集执行：只读这一集的剧本，资产库全剧共用并累积。
   if(!project.script_adaptation.data.episodes.some(episode=>episode.id===input.unit_id))throw new TypeError('指定集不存在')

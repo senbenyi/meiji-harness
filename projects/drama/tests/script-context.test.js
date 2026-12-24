@@ -110,14 +110,25 @@ test('会话工具缺少真实用户消息时不把模型自述当作用户要�
  await assert.rejects(tool.execute({stage:'script_adaptation',instruction:'助手自行建议'},{callId:'missing-user',agent:{session:{id:'session',snapshotEvents:()=>[]}}}),/用户需求/)
 })
 
-test('按集规划：默认每集5分钟上下浮动1/5，模型输入给出时长范围和按各场估时累加的各集时长',async()=>{
+test('按集规划：默认每集3分钟上下浮动1/5，模型输入给出时长范围和按各场估时累加的各集时长',async()=>{
  const {episodePlan}=await import('../src/shared/production/production_stages.js'),{modelInput}=await import('../src/node_box/script_adaptation/runtime/context.js'),{createProjectDocument}=await import('../src/drama_runtime/drama_document.js')
- const basic=createProjectDocument({id:'p_plan',name:'分集'}).basic_info;assert.equal(basic.episode_minutes,5);assert.equal(basic.episode_tolerance,0.2)
- const plan=episodePlan(basic);assert.deepEqual(plan,{reference_minutes:5,tolerance:0.2,min_minutes:4,max_minutes:6,reference_seconds:300,min_seconds:240,max_seconds:360})
+ const basic=createProjectDocument({id:'p_plan',name:'分集'}).basic_info;assert.equal(basic.episode_minutes,3);assert.equal(basic.episode_tolerance,0.2)
+ assert.equal(episodePlan(basic).max_seconds,216)
+ const plan=episodePlan({...basic,episode_minutes:5});assert.deepEqual(plan,{reference_minutes:5,tolerance:0.2,min_minutes:4,max_minutes:6,reference_seconds:300,min_seconds:240,max_seconds:360})
  const scene=(estimated_seconds,body='正文')=>({location:'堂屋',time:'日',interior_exterior:'内景',estimated_seconds,body}),candidate={title:'剧',episodes:[{title:'一',scenes:[scene(200),scene(100)]},{title:'二',scenes:[scene(125,'字'.repeat(3000))]}]}
  const input=modelInput({metadata:{},unit:{},action:'review',originalScript:'',relatedFiles:[],episodePlan:plan,candidate,rules:'',issues:[]})
  assert.deepEqual(input.episode_plan.current_episode_lengths,[{number:1,estimated_seconds:300,estimated_minutes:5,within_range:true},{number:2,estimated_seconds:125,estimated_minutes:2.1,within_range:false}])
  assert.equal(modelInput({metadata:{},unit:{},action:'generate',originalScript:'',relatedFiles:[],episodePlan:plan,candidate:null,rules:'',issues:[]}).episode_plan.current_episode_lengths,undefined)
+})
+
+test('只有一集时按实际时长：30秒不算偏短，超过上限仍提示；写明的时长优先于每集参考时长',async()=>{
+ const {episodePlan,episodeLength}=await import('../src/shared/production/production_stages.js'),{modelInput,modelInstructions}=await import('../src/node_box/script_adaptation/runtime/context.js')
+ const plan=episodePlan({episode_minutes:5,episode_tolerance:0.2})
+ assert.deepEqual([[30,1],[360,1],[361,1],[30,2],[240,2],[361,2]].map(([seconds,count])=>episodeLength(plan,seconds,count)),['ok','ok','over','under','ok','over'])
+ const candidate={title:'广告',episodes:[{title:'头等大事',scenes:[4,4,5,6,6,5].map(estimated_seconds=>({location:'楼船',time:'黄昏',interior_exterior:'外景',estimated_seconds,body:'正文'}))}]}
+ const input=modelInput({metadata:{},unit:{},action:'review',originalScript:'时长：30秒',relatedFiles:[],episodePlan:plan,candidate,rules:'',issues:[]})
+ assert.deepEqual(input.episode_plan.current_episode_lengths,[{number:1,estimated_seconds:30,estimated_minutes:0.5,within_range:true}])
+ assert.match(modelInstructions({action:'generate',language:'简体中文'}),/写明了总时长时以写明的为准/)
 })
 
 test('剧本每场必须有估算秒数：缺失或非正整数时拒绝提交，合法时随场次保存',async()=>{

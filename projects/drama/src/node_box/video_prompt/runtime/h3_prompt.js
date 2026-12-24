@@ -9,7 +9,32 @@ function referenceEntries(text,type){
 }
 function orderedCuts(unit,fields){
  const key=unit.mode==='reference'?'detailed_description':'integrated_multimodal_description'
- const body=fields[key].split(/(<d>[\s\S]*?<\/d>)/g).map((part,index)=>index%2?part:part.replace(/\bAt (\d{2}:\d{2}\.\d{3}),\s*\[Shot (\d+)\]\s*/g,'[Shot $2] At $1, ')).join('')
+ let body=fields[key].split(/(<d>[\s\S]*?<\/d>)/g).map((part,index)=>index%2?part:part.replace(/\bAt (\d{2}:\d{2}\.\d{3}),\s*\[Shot (\d+)\]\s*/g,'[Shot $2] At $1, ')).join('')
+ // 切镜时间由程序整理（只要求首镜不写、后续递增且在分片时长内）：
+ // 首镜误写时间且后续时间越界时，视为模型写成了各镜结束时间，整体前移一位；仍不合规或漏写的按节拍边界补上。
+ {const duration=unit.material?.clip?.duration_seconds||0,bounds=[];let sum=0;for(const beat of (unit.material?.shots||[]).flatMap(shot=>shot.beats||[])){sum+=beat.duration_seconds||0;if(sum<duration)bounds.push(sum)}
+  const pattern=/\[Shot (\d+)\](\s+At (\d{2}):(\d{2})\.(\d{3}),?)?\s*/g,marks=[...body.matchAll(pattern)]
+  if(duration&&marks.length){
+   let times=marks.map(match=>match[2]?Number(match[3])*60+Number(match[4])+Number(match[5])/1000:null)
+   const valid=list=>list.slice(1).every((value,index)=>value!=null&&value>(list[index]??0)&&value<duration)
+   if(times[0]!=null&&!valid([null,...times.slice(1)])){const shifted=[null,...times.slice(0,-1)];if(valid(shifted))times=shifted}
+   times[0]=null
+   let previous=0;times=times.map((value,index)=>{if(!index)return null;const ok=value!=null&&value>previous&&value<duration;const next=ok?value:bounds.find(row=>row>previous)??(previous+(duration-previous)/2);previous=next;return next})
+   const stamp=value=>{const ms=Math.round(value*1000);return `${String(Math.floor(ms/60000)).padStart(2,'0')}:${String(Math.floor(ms/1000)%60).padStart(2,'0')}.${String(ms%1000).padStart(3,'0')}`}
+   let index=0;body=body.replace(pattern,(all,number)=>{const value=times[index++];return value==null?`[Shot ${number}] `:`[Shot ${number}] At ${stamp(value)}, `})
+  }
+ }
+ // 对白标签与本片对白逐句一一对应、只是漏写说话人编号（两句对白之间没有任何编号）时，程序按固定编号补上（弱模型常漏）；写错的编号仍报错。
+ const lines=unit.material?.dialogues||[],tags=[...body.matchAll(/<d>\[[^\]]+\]\s*([\s\S]*?)<\/d>/g)]
+ if(lines.length&&tags.length===lines.length&&tags.every((tag,index)=>tag[1].trim()===lines[index].text)){
+  let out='',last=0
+  for(const [index,tag]of tags.entries()){
+   const speaker=unit.material.speakers.find(row=>row.character_id===lines[index].speaker_id),before=body.slice(last,tag.index),labels=[...before.matchAll(/\(S\d+\)/g)]
+   const label=speaker?.label&&!labels.length?`${speaker.subject&&unit.mode==='reference'&&!before.includes(speaker.subject+' '+speaker.label)?speaker.subject+' ':''}${speaker.label}：`:''
+   out+=before+label+tag[0];last=tag.index+tag[0].length
+  }
+  body=out+body.slice(last)
+ }
  return {...fields,[key]:body}
 }
 export function validatePrompt(unit,fields){

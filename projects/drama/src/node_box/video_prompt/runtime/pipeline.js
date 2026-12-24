@@ -1,21 +1,22 @@
 import {uid} from '../../shared/production/execution_support.js'
 import {upsert} from '../../../shared/text/source.js'
 import {promptContext,clipView} from './context.js'
-import {clipEpisodeId} from '../../clip_arrangement/runtime/pipeline.js'
+import {clipEpisodeId,clipTransition} from '../../clip_arrangement/runtime/pipeline.js'
 import {compilePrompt,parsePrompt,validateStoredReferences} from './h3_prompt.js'
+import {assemblePrompt} from './assemble.js'
 export {goal,modelInput,modelInstructions} from './context.js'
 
 // 单元校验期间已通过的分片（按单元暂存）；进程重启后丢失时模型重新提交即可。
 const accepted=new Map()
 
-/** 逐片校验：通过的保留，未通过的连同原因一并退回，只需重新提交这些分片。 */
+/** 模型只交画面描述，程序组装成H3字段后逐片校验：通过的保留，未通过的连同原因一并退回。 */
 export function compileCandidate(unit,project,output,{action,candidate}={}){
     if(!accepted.has(unit.id))accepted.set(unit.id,new Map(action==='revise'&&candidate?candidate.prompts.map(row=>[row.clip_id,row.prompt]):[]))
     const kept=accepted.get(unit.id),errors=[],failed=new Set()
     for(const row of output.prompts){
         const clip=unit.clips[row.clip_number-1]
         if(!clip){errors.push(`分片${row.clip_number}：本次没有这个分片`);continue}
-        try{compilePrompt(clip,row.prompt);kept.set(clip.clip_id,row.prompt)}catch(cause){failed.add(row.clip_number);errors.push(`分片${row.clip_number}：${cause.message}`)}
+        try{const fields=assemblePrompt(clip,row.prompt,{visual_style:unit.visual_style});compilePrompt(clip,fields);kept.set(clip.clip_id,fields)}catch(cause){failed.add(row.clip_number);errors.push(`分片${row.clip_number}：${cause.message}`)}
     }
     const missing=unit.clips.map((clip,index)=>kept.has(clip.clip_id)||failed.has(index+1)?null:index+1).filter(Boolean)
     if(missing.length)errors.push(`尚未提交：分片${missing.join('、')}`)
@@ -41,7 +42,7 @@ export async function prepareText(projects,project,input){
     for(const speaker of new Set(project.shot_design.shots.flatMap(s=>s.beats.flatMap(b=>b.dialogues.map(d=>d.speaker_id))))){const voice=project.asset_library.characters.find(c=>c.id===speaker).voice_profile;if(!voice.description.trim()&&!voice.reference_audio_ref)throw new TypeError('发声人物缺少稳定声线设定，请在素材阶段补齐')}
     if(project.node_states.clip_arrangement.status!=='confirmed'||!project.clip_arrangement.clips.length)throw new TypeError('请先确认分片编排')
     const clips=[...project.clip_arrangement.clips].sort((a,b)=>a.sequence-b.sequence)
-    // 单元始终按集：指定集ID只做该集，指定分片ID只做该片（仍是所在集的单元，带上一片结尾用于衔接），否则逐集各一个单元。
+    // 每个分片一个单元：指定集ID只做该集的分片，指定分片ID只做该片，否则全部分片；每片只带与上一片的衔接方式。
     const only=clips.some(clip=>clip.id===input.unit_id)?input.unit_id:null
     const episodes=project.script_adaptation.data.episodes,groups=new Map()
     for(const clip of clips){const id=clipEpisodeId(project,clip);if(!only&&input.unit_id&&input.unit_id!=='script'&&id!==input.unit_id)continue;if(!groups.has(id))groups.set(id,[]);groups.get(id).push(clip)}
@@ -56,8 +57,13 @@ export async function prepareText(projects,project,input){
         else if(!only&&!input.regenerate&&stored.some(Boolean)&&stored.some(row=>!row))selected=selected.filter(row=>!stored[row.index])
         if(!selected.length)continue
         const index=episodes.findIndex(episode=>episode.id===episodeId)
-        units.push({id:uid('unit'),kind:'episode_prompts',context_mode:'complete',episode_id:episodeId??'unassigned',episode_number:index+1,episode_title:episodes[index]?.title||'',aspect_ratio:project.basic_info.aspect_ratio,visual_style:project.basic_info.visual_style,source_spans:[],
-            clips:selected.map((row,position)=>{const previous=row.index?contexts[row.index-1].material.shots.at(-1)?.beats.at(-1)?.action:null;/* 上一片结尾动作 */return {...row.context,view:clipView(project,row.context,position+1,previous)}})})
+        // 每次模型调用只写一个分片：本集每个选中的分片各一个单元，带上一片结尾和衔接方式。
+        for(const row of selected){
+            const clip=rows[row.index]
+            const transition=clip.transition||clipTransition(project,row.index?rows[row.index-1]:null,clip)
+            units.push({id:uid('unit'),kind:'episode_prompts',context_mode:'complete',episode_id:episodeId??'unassigned',episode_number:index+1,episode_title:episodes[index]?.title||'',aspect_ratio:project.basic_info.aspect_ratio,visual_style:project.basic_info.visual_style,source_spans:[],
+                clips:[{...row.context,view:clipView(project,row.context,1,null,transition,clip.sequence)}]})
+        }
     }
     if(!units.length)throw new TypeError(input.revise||input.review?'尚无可修改的提示词':'指定单元不存在')
     return units

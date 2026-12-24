@@ -78,7 +78,7 @@ test('有据审核问题触发全文修改并重审，保存的是完整新稿',
 
 test('分镜只依赖已确认的完整剧本，一个单元覆盖全篇',async t=>{
  const f=await fixture(t)
- await assert.rejects(prepareShots(f.projects,await f.project(),{}),/确认完整改编剧本/)
+ await assert.rejects(prepareShots(f.projects,await f.project(),{}),/请先完成剧本改编/)
  await f.run('script_adaptation')
  const p=await f.project(),units=await prepareShots(f.projects,p,{unit_id:'script'})
  assert.equal(units.length,p.script_adaptation.data.episodes.length);assert.deepEqual(Object.keys(units[0]),['id','kind','context_mode','episode_id']);assert.equal(units[0].episode_id,p.script_adaptation.data.episodes[0].id)

@@ -373,3 +373,22 @@ test('提交工具：结果字段直接作为参数；参数不是合法JSON时�
  f=runtime({required:false});r=await f.turn([{...call('submit_candidate'),function:{name:'submit_candidate',arguments:raw}}])
  assert.match(r.stored.validation_error,/不是合法JSON.*出错位置/)
 })
+
+test('弱模型容错：正文里的完整结果JSON当作一次提交，字符串化的数组参数解析后校验',async()=>{
+ const text=content=>({client:{turn:async()=>({role:'assistant',content})}})
+ // 带```json围栏的完整候选写在正文：按提交处理，不计空转。
+ let f=runtime({required:false}),r=await f.turn([],text('```json\n'+JSON.stringify(candidate)+'\n```'))
+ assert.equal(r.pending,false);assert.equal(r.stored.no_tool_calls,false);assert.equal(r.stored.validation_error,null)
+ assert.equal(r.stored.messages[0].tool_calls[0].function.name,'submit_candidate');assert.equal(r.stored.messages[0].content,'')
+ // 正文是分析文字：仍算空转，提示写明提交工具名。
+ f=runtime({required:false});r=await f.turn([],text('我先分析一下剧本……'))
+ assert.equal(r.pending,true);assert.equal(r.stored.no_tool_calls,true)
+ assert.match(r.stored.messages.at(-1).content,/请调用submit_candidate工具提交结果/)
+ // 数组字段被写成JSON字符串：解析回数组后通过校验。
+ f=runtime({required:false});r=await f.turn([call('submit_candidate',{title:candidate.title,episodes:JSON.stringify(candidate.episodes)})])
+ assert.equal(r.pending,false);assert.equal(r.stored.validation_error,null)
+ // 审核问题数组被字符串化同样解析。
+ f=runtime({required:false});await f.turn([call('read_candidate')],{action:'review',candidateRef:'artifacts/candidate.json'})
+ r=await f.turn([call('submit_review',{status:'passed',issues:'[]',suggestions:'[]'})],{action:'review',candidateRef:'artifacts/candidate.json'})
+ assert.equal(r.stored.validation_error,null);assert.equal(r.pending,false)
+})

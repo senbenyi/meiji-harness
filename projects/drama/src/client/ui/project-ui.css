@@ -296,6 +296,9 @@ header,main,[role=status]{padding:16px}header{display:flex;align-items:center;ju
 .production-workspace .production-project-tools{display:flex;gap:8px;flex-wrap:wrap;min-width:0}
 .production-workspace .production-project-tools button{font:inherit;font-size:12px;line-height:20px;min-height:30px;padding:4px 10px;border:1px solid #343a44;border-radius:7px;background:#14171c;color:#b8c0cc;cursor:pointer}
 .production-workspace .production-project-tools button:hover{background:#24272f;color:#eee}
+.production-workspace .production-project-tools button.production-review-toggle[aria-checked="true"]{border-color:#2f5d46;color:#8fd3ad}
+.production-workspace .production-project-tools button.production-review-toggle[aria-checked="false"]{border-color:#5d4a2f;color:#d9b37a}
+.production-workspace .production-project-tools button:disabled{opacity:.55;cursor:not-allowed}
 .production-workspace .production-layout{display:grid;grid-template-columns:164px minmax(0,1fr);gap:20px;align-items:start;min-width:0}
 .production-workspace .production-workflow{position:sticky;top:12px;min-width:0}
 .production-workspace .production-workflow-heading{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:0 0 10px}
@@ -467,6 +470,10 @@ header,main,[role=status]{padding:16px}header{display:flex;align-items:center;ju
 .production-episode-steps [data-stale=true]::after,.production-episode-tabs [data-stale=true]::after{content:" 已过期";color:var(--workflow-red);font-size:.85em}
 .production-stale{display:flex;align-items:center;gap:12px;margin:0 0 12px;padding:8px 12px;border:1px solid var(--workflow-red);border-radius:6px}
 .production-stale p{margin:0;flex:1}
+.production-review-approval{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:8px 0 12px}
+.production-prompt-export{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0 12px}
+.production-workspace .production-prompt-export a{padding:6px 9px;border:1px solid currentColor;border-radius:6px;color:#e0b872;font-size:12px;line-height:18px;text-decoration:none}
+.production-workspace .production-prompt-export a:is(:hover,:focus-visible){text-decoration:underline}
 .production-episode-plan{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
 .production-workspace .production-prompt-body{margin:8px 0 10px;font-family:inherit;max-height:420px;overflow:auto}
 .production-workspace .production-prompt-body[data-tone=error]{color:var(--workflow-red)}

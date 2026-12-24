@@ -22,6 +22,11 @@ export function stageProduct(document,stageId){
  return document[stage.field]
 }
 
+/** AI文本节点是否已有内容，没有内容时不能人工通过。 */
+export function hasTextProduct(document,stageId){
+ return Boolean({script_adaptation:()=>document.script_adaptation.data.episodes.length,asset_design:()=>['characters','clothing','props','scenes'].some(kind=>document.asset_library[kind].length),shot_design:()=>document.shot_design.shots.length,video_prompt:()=>document.video_prompt.items.length}[stageId]?.())
+}
+
 // 已接入新结构的节点只在节点内保存state。
 export function projectNodeStates(document){
  if(!document)return undefined
@@ -33,8 +38,18 @@ export function projectNodeStates(document){
  return states
 }
 
-/** 每集参考时长与浮动范围；时长由编剧为每场估算的成片秒数累加，不按字数换算。 */
+/** 每集参考时长与浮动范围，只在需要分集时使用；时长由编剧为每场估算的成片秒数累加，不按字数换算。 */
 export function episodePlan(basic){
  const minutes=basic.episode_minutes,tolerance=basic.episode_tolerance,seconds=value=>Math.round(value*60)
  return {reference_minutes:minutes,tolerance,min_minutes:+(minutes*(1-tolerance)).toFixed(2),max_minutes:+(minutes*(1+tolerance)).toFixed(2),reference_seconds:seconds(minutes),min_seconds:seconds(minutes*(1-tolerance)),max_seconds:seconds(minutes*(1+tolerance))}
+}
+
+/** 一集时长与参考范围的关系；全剧只有一集时就是剧本的实际时长，不算偏短。 */
+export function episodeLength(plan,seconds,episodeCount){
+ if(seconds>plan.max_seconds)return 'over'
+ return seconds<plan.min_seconds&&episodeCount>1?'under':'ok'
+}
+/** 提示词的分片标题：序号、时长和模式；面板卡片与TXT导出共用。 */
+export function promptTitle(clip,mode){
+ return [clip?`分片 ${clip.sequence}`:'分片',clip?`${clip.duration_seconds}秒`:'',({reference:'参考生视频',text:'文生视频',first_frame:'首尾帧'})[mode]||mode].filter(Boolean).join(' · ')
 }

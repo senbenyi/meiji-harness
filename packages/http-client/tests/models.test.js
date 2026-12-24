@@ -82,6 +82,21 @@ for (const mode of ['text', 'first_frame', 'reference']) {
   });
 }
 
+test('Seedance 走 /videos/seedance，只发纯文字分片，站内下载地址按服务地址补全', async () => {
+  const options = { baseUrl, model: 'doubao-seedance-2.5', prompt: '雨夜街道', duration: 5, aspectRatio: '9:16', mode: 'text' };
+  const seen = [];
+  const send = url => modelClient.generateVideo({ ...options, fetchImpl: async (address, request) => {
+    seen.push({ path: new URL(address).pathname, body: JSON.parse(request.body) });
+    return json({ status: 'succeeded', task_id: 'v1', url });
+  } });
+  assert.equal((await send('/v1/tasks/op_1/content?index=0')).url, 'http://models.example/v1/tasks/op_1/content?index=0');
+  assert.equal((await send('https://cdn.example/a.mp4')).url, 'https://cdn.example/a.mp4');
+  assert.deepEqual(seen[0], { path: '/v1/videos/seedance', body: { model: 'doubao-seedance-2.5', prompt: '雨夜街道', duration: 5, ratio: '9:16', resolution: '720P' } });
+  for (const change of [{ mode: 'reference', referenceImages: [image] }, { mode: 'first_frame', inputReference: image }, { referenceImages: [image] }, { duration: 61 }, { aspectRatio: 'adaptive' }]) {
+    await assert.rejects(modelClient.generateVideo({ ...options, ...change, fetchImpl: () => assert.fail('不得请求') }), error => error.status === 400);
+  }
+});
+
 test('视频非法组合、时长和图片数量在发送前拒绝，服务错误不重新提交', async () => {
   const options = { baseUrl, model: 'MiniMax-H3', prompt: '测试', duration: 5, aspectRatio: '16:9', mode: 'text' };
   for (const change of [{ duration: 3 }, { referenceImages: [image] }, { mode: 'reference', referenceImages: Array(10).fill(image) }]) {

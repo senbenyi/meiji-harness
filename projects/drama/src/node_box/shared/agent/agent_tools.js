@@ -1,6 +1,7 @@
 import {chapterRanges,readChapterText} from '../../../shared/text/source.js'
 import {searchMemory,modelMemoryEntry} from '../../../memory/service.js'
 import {validateReview,parseCandidate} from './contracts.js'
+import {evidenceMatcher} from './review_evidence.js'
 
 const str={type:'string'},integer={type:'integer',minimum:0}
 const define=(description,properties,execute,required=Object.keys(properties))=>({description,properties,required,execute})
@@ -8,6 +9,24 @@ const define=(description,properties,execute,required=Object.keys(properties))=>
 function malformedArguments(raw,cause){
   const text=String(raw||''),at=Number(/position (\d+)/.exec(cause?.message||'')?.[1]),near=Number.isInteger(at)?text.slice(Math.max(0,at-40),at+20):''
   return '工具参数不是合法JSON，本次提交没有被读取，与内容对错无关。'+(near?`出错位置在第${at}个字符附近：${JSON.stringify(near)}。`:'')+'常见原因：结尾多写或少写了}或]，字符串里的英文双引号没有转义，或字符串里直接换行。内容不用改，只修正格式后重新提交；对白里的引号建议用中文引号「」或“”。'
+}
+// 较弱模型常把嵌套数组/对象参数写成JSON字符串：按参数Schema解析回结构，再交给原有校验。
+function coerceJsonStrings(value,schema){
+  if(!schema||typeof schema!=='object')return value
+  const types=[].concat(schema.type||[])
+  if(typeof value==='string'&&(types.includes('array')||types.includes('object'))&&!types.includes('string')&&/^\s*[[{]/.test(value)){
+    try{value=JSON.parse(value)}catch{return value}
+  }
+  if(Array.isArray(value)&&schema.items)return value.map(item=>coerceJsonStrings(item,schema.items))
+  if(value&&typeof value==='object'&&!Array.isArray(value)&&schema.properties)
+    return Object.fromEntries(Object.entries(value).map(([key,item])=>[key,coerceJsonStrings(item,schema.properties[key])]))
+  return value
+}
+// 模型没调用工具、却把完整结果JSON写在正文里时，取出该对象作为提交参数；正文不是单个JSON对象则返回null。
+function textSubmission(content){
+  const text=typeof content==='string'?content.trim().replace(/^```(?:json)?\s*\n?([\s\S]*?)\n?```$/i,'$1').trim():''
+  if(!text.startsWith('{'))return null
+  try{const value=JSON.parse(text);return value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length?value:null}catch{return null}
 }
 function pointer(value,path=''){
   if(!path)return value
@@ -140,9 +159,15 @@ export function createAgentTools({ctx,projects,unit,unitRef,snapshot,snapshotRef
       for(const ref of unit.read_refs||[]){const length=(await projects.documents.readArtifact(projectId,ref)).toString().length;if(!covered(state.fileRanges.filter(r=>r.ref===ref),0,length))throw new TypeError('提交前必须读完本单元正文：'+ref)}
       let value=action==='review'?validateReview(output):parseCandidate(stage,unit,output,action,context.contract)
       if(action==='review'){
-        const candidate=JSON.parse(candidateText),haystack=JSON.stringify(candidate)
-        const provided=context.scriptInput?JSON.stringify(Object.fromEntries(Object.entries(context.scriptInput).filter(([key])=>!['current_script','current_shots','rules','review_feedback','scope','operation'].includes(key)))):JSON.stringify(unit.material)
-        for(const issue of value.issues)if(!haystack.includes(JSON.stringify(issue.evidence).slice(1,-1))&&!provided.includes(JSON.stringify(issue.evidence).slice(1,-1))&&!longMemory.entries.filter(e=>state.memoryReadIds.has(e.id)).some(e=>e.content.includes(issue.evidence)))throw new TypeError('审核证据不是当前候选/单元中的实际原文。evidence须复制一处连续原文，不加标签、外围引号、省略号或拼接引文，解释写入reason。此次提交无效，不代表候选通过；重新核对后，问题仍成立则修正证据重提，撤回问题则在suggestions说明位置和依据，不能仅为绕过校验改为passed。')
+        const provided=context.scriptInput?Object.fromEntries(Object.entries(context.scriptInput).filter(([key])=>!['current_script','current_shots','rules','review_feedback','scope','operation'].includes(key))):unit.material
+        const matches=evidenceMatcher([JSON.parse(candidateText),provided,...longMemory.entries.filter(e=>state.memoryReadIds.has(e.id)).map(e=>e.content)])
+        const invalid=value.issues.filter(issue=>!matches(issue.evidence))
+        if(invalid.length){
+          // 最后一次机会仍有个别引文不符：保留有原文依据的问题，其余转为建议，不让整份报告作废；全部不符仍拒绝。
+          const last=traces.filter(trace=>trace.validation_error).length>=2
+          if(!last||invalid.length===value.issues.length)throw new TypeError(`审核证据不是当前候选/单元中的实际原文：${invalid.map(issue=>`第${value.issues.indexOf(issue)+1}条（${issue.location}）“${issue.evidence.slice(0,60)}”`).join('；')}。evidence须复制一处连续原文，不加标签、外围引号、省略号或拼接引文，解释写入reason；时长、分集等数字问题复制对应字段，如"estimated_seconds":60，计算过程写入reason。此次提交无效，不代表候选通过；重新核对后，问题仍成立则修正证据重提，撤回问题则在suggestions说明位置和依据，不能仅为绕过校验改为passed。`)
+          value={...value,issues:value.issues.filter(issue=>!invalid.includes(issue)),suggestions:[...value.suggestions,...invalid.map(issue=>`${issue.location}：${issue.reason} ${issue.suggestion}（引文未能与原文对上，未列为阻断问题）`)]}
+        }
       }else value=(await validate(value))??value
       accepted=value;return {accepted:true}
     })
@@ -159,6 +184,10 @@ export function createAgentTools({ctx,projects,unit,unitRef,snapshot,snapshotRef
   }
   const tools=Object.entries(registry).map(([name,{description,properties,required}])=>({type:'function',function:{name,description,parameters:{type:'object',properties,required,additionalProperties:false}}}))
   async function execute(assistant){
+    if(!assistant.tool_calls?.length&&registry[submit]){
+      const rescued=textSubmission(assistant.content)
+      if(rescued)assistant={...assistant,content:'',tool_calls:[{id:'call_text_submission',type:'function',function:{name:submit,arguments:JSON.stringify(rescued)}}]}
+    }
     const delta=[assistant];let validationError=null,delivered=0
     for(const call of assistant.tool_calls||[]){
       ctx.signal.throwIfAborted()
@@ -172,6 +201,7 @@ export function createAgentTools({ctx,projects,unit,unitRef,snapshot,snapshotRef
         if(args.__unparsedToolInput){const {raw='',len}=args.__unparsedToolInput;let cause=null;if(!len||raw.length>=len)try{JSON.parse(raw)}catch(error){cause=error};throw new TypeError(malformedArguments(raw,cause))}
         const entry=registry[call.function.name]
         if(!entry)throw new TypeError('未知工具：'+call.function.name)
+        args=coerceJsonStrings(args,{type:'object',properties:entry.properties})
         result=await entry.execute(args,assistant.tool_calls)
         if(JSON.stringify(result).length+delivered>32000)throw Object.assign(new TypeError('单轮读取预算32000字符已用尽，请下轮继续'),{code:'READ_BUDGET'})
       }catch(error){
@@ -183,7 +213,7 @@ export function createAgentTools({ctx,projects,unit,unitRef,snapshot,snapshotRef
       delivered+=JSON.stringify(result).length
       delta.push({role:'tool',tool_call_id:call.id,content:JSON.stringify(result)})
     }
-    if(!assistant.tool_calls?.length)delta.push({role:'user',content:'请按需调用读取工具，再通过submit工具提交结果；直接文本不会写入短剧。'})
+    if(!assistant.tool_calls?.length)delta.push({role:'user',content:`本轮没有调用工具，直接文本不会写入短剧。${Object.keys(registry).length>1?'如需资料先调用读取工具；':''}请调用${submit}工具提交结果：结果JSON的字段直接作为该工具的参数，不要在正文里输出JSON或分析过程。`})
     return {output:accepted,validationError,delta,trace:{memory:state.memory,memory_read_ids:[...state.memoryReadIds],unit_read:state.unitRead,unit_paths:state.unitPaths,candidate_read:state.candidateRead,candidate_ranges:state.candidateRanges,source_ranges:state.sourceRanges,file_ranges:state.fileRanges}}
   }
   return {tools,execute}

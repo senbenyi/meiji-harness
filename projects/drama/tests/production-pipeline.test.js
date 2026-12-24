@@ -11,7 +11,7 @@ import {parseSubtitles} from '../src/node_box/shared/media/subtitles.js'
 import {fixture,defaultAuthor,call,reply} from './helpers/production-fixture.js'
 
 test('从创建到所有制作阶段：真实模拟网关、独立审核、共享图片、声音、ffmpeg剪辑与最终导出',async t=>{
- const f=await fixture(t);await f.run('source_analysis');let p=await f.project();assert.equal(p.source_analysis.chapters.length,1);assert.equal(p.source_analysis.coverage_ref,null);assert.equal(f.requests.length,0)
+ const f=await fixture(t);await f.models.save({video:{model:'MiniMax-H3'}});await f.run('source_analysis');let p=await f.project();assert.equal(p.source_analysis.chapters.length,1);assert.equal(p.source_analysis.coverage_ref,null);assert.equal(f.requests.length,0)
  await f.run('script_adaptation');p=await f.project();assert.ok(p.script_adaptation.data.episodes[0]?.scenes[0].body);assert.equal(Object.hasOwn(p.script_adaptation,'segment_plans'),false);assert.equal(p.episodes.length,0);assert.equal(p.asset_library.characters.length,1)
  await f.run('script_adaptation');assert.ok(f.calls.filter(c=>c.stage==='script_adaptation'&&c.action==='generate').every(c=>JSON.parse(c.messages[1].content).input.original_material[0].body.includes('来战')),'定稿首轮必须提供真实原剧本全文');await f.run('shot_design');p=await f.project();assert.equal(p.shot_design.shots.length,2)
  await f.run('asset_preparation');p=await f.project();assert.equal(projectNodeStates(p).asset_preparation.status,'confirmed');assert.equal(p.asset_library.scenes[0].selected_image_id,null);assert.equal(f.production.images.list().total,2,'场景和造型各一张，只有一套造型不出基础人物图')
@@ -189,4 +189,21 @@ test('素材生成通过后无需手动逐图选用即可执行参考确认，�
  await f.run('reference_binding');const after=await f.project();assert.equal(projectNodeStates(after).reference_binding.status,'confirmed');assert.ok(after.shot_design.shots.every(s=>s.reference_images.length===2));assert.equal(after.asset_library.scenes[0].selected_image_id,after.asset_library.scenes[0].image_ids[0]);assert.equal(after.asset_library.character_looks[0].selected_image_id,after.asset_library.character_looks[0].image_ids[0])
  assert.ok(projectNodeStates(after).asset_preparation.product_revision>projectNodeStates(before).asset_preparation.product_revision);assert.equal(f.requests.filter(r=>r.path==='/images/generations').length,imageRequests)
  await f.run('clip_arrangement');assert.ok((await f.project()).clip_arrangement.clips.length)
+})
+
+test('关闭AI审核：开关保存后不使产物过期，基本信息保存保留开关，文本节点生成后不再审核并直接完成',async t=>{
+ const f=await fixture(t),before=await f.project()
+ assert.equal(before.basic_info.review_enabled,undefined)
+ await f.edit({kind:'review_setting',stage:'project',enabled:false})
+ const saved=await f.project();assert.equal(saved.basic_info.review_enabled,false);assert.equal(saved.node_states.project.product_revision,before.node_states.project.product_revision)
+ const {id,...basic}=saved.basic_info;delete basic.review_enabled
+ await f.edit({kind:'basic_info',value:basic,expected_revision:saved.node_states.project.product_revision});assert.equal((await f.project()).basic_info.review_enabled,false)
+ await assert.rejects(f.edit({kind:'review_setting',stage:'project',enabled:'off'}),/审核开关/)
+ const detail=await f.run('script_adaptation'),after=await f.project()
+ assert.equal(detail.steps.filter(s=>s.kind==='review').length,0)
+ assert.ok(f.calls.every(c=>c.action!=='review'))
+ assert.equal(projectNodeStates(after).script_adaptation.status,'confirmed')
+ assert.equal(after.script_adaptation.state.episode_reviews.length,after.script_adaptation.data.episodes.length)
+ await f.edit({kind:'review_setting',stage:'project',enabled:true})
+ const again=await f.run('script_adaptation',{revise:true});assert.ok(again.steps.some(s=>s.kind==='review'&&s.result?.review?.status==='passed'))
 })

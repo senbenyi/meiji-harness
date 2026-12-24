@@ -18,6 +18,7 @@ async function fixture(t) {
 test('公共setting保存语言与四类模型，重开恢复；非法选择不覆盖已有配置', async t => {
   const { root, models } = await fixture(t)
   assert.equal((await models.read()).session.model, 'codex-gpt')
+  assert.equal((await models.read()).text.model, 'qwen-local')
   await models.save({ text: { model: 'qwen3.5:27b' }, output_language: 'en' })
   const fresh = createModelSettings(root)
   assert.equal((await fresh.read()).text.model, 'qwen3.5:27b')
@@ -37,14 +38,14 @@ test('制作文本直接使用packages/http-client，根据当前设置发模型
   } })
   assert.equal(output, '成功')
   assert.equal(request.url, 'http://127.0.0.1:11435/v1/chat/completions')
-  assert.equal(request.body.model, 'codex-gpt')
+  assert.equal(request.body.model, 'qwen-local')
   assert.deepEqual(request.body.messages, [{ role: 'user', content: '测试' }])
 })
 
 test('文本与主Agent模型均可选本地Claude，并可与GPT切换', async t => {
   const { root, models } = await fixture(t)
-  assert.deepEqual(modelOptions.text.map(o => o.value), ['codex-gpt', 'claude-local', 'grok-local', 'qwen3.5:27b'])
-  assert.deepEqual(modelOptions.session.map(o => o.value), ['codex-gpt', 'claude-local', 'grok-local'])
+  assert.deepEqual(modelOptions.text.map(o => o.value), ['qwen-local', 'codex-gpt', 'claude-local', 'grok-local', 'qwen3.5:27b'])
+  assert.deepEqual(modelOptions.session.map(o => o.value), ['codex-gpt', 'claude-local', 'grok-local', 'qwen-local'])
   assert.deepEqual(modelOptions.image.map(o => o.value), ['gpt-image', 'grok-image', 'krea2 turbo V2.5'])
   await models.save({ text: { model: 'claude-local' } })
   const fresh = createModelSettings(root)
@@ -57,6 +58,18 @@ test('文本与主Agent模型均可选本地Claude，并可与GPT切换', async 
   assert.equal(body.model, 'claude-local')
   await models.save({ text: { model: 'codex-gpt' } })
   assert.equal((await createModelSettings(root).read()).text.model, 'codex-gpt')
+})
+
+test('视频默认Seedance，可切回MiniMax H3', async t => {
+  const { models } = await fixture(t)
+  assert.equal((await models.read()).video.model, 'doubao-seedance-2.5')
+  const seen = [], fetchImpl = async url => {
+    seen.push(new URL(url).pathname)
+    return new Response(JSON.stringify({ status: 'succeeded', task_id: 'v1', url: 'https://cdn.example/a.mp4' }))
+  }
+  const send = () => models.generateVideo({ mode: 'text', prompt: '测试', duration: 5, aspectRatio: '9:16', fetchImpl })
+  await send(); await models.save({ video: { model: 'MiniMax-H3' } }); await send()
+  assert.deepEqual(seen, ['/v1/videos/seedance', '/v1/videos/generations'])
 })
 
 test('设置HTTP独立于短剧会话：鉴权、请求标识、保存与恢复', async t => {
@@ -88,7 +101,7 @@ test('四类模型UI显示主Agent GPT，保存失败回退原选择', async t =
   assert.equal(root.querySelector('[name=session]').selectedOptions[0].textContent, 'GPT')
   const text = root.querySelector('[name=text]'); text.value = 'qwen3.5:27b'
   await text.onchange()
-  assert.equal(text.value, 'codex-gpt')
+  assert.equal(text.value, 'qwen-local')
   assert.match(root.textContent, /保存失败/)
 })
 
@@ -102,5 +115,7 @@ test('会话与文本模型声明官方上下文窗口与单次输出上限', as
   assert.deepEqual(modelLimits('text', 'claude-local'), { contextWindow: 1_000_000, maxOutputTokens: 128_000 })
   assert.deepEqual(modelLimits('session', 'grok-local'), { contextWindow: 256_000, maxOutputTokens: 64_000 })
   assert.deepEqual(modelLimits('text', 'qwen3.5:27b'), { contextWindow: 262_144, maxOutputTokens: 65_536 })
+  assert.deepEqual(modelLimits('text', 'qwen-local'), { contextWindow: 65_536, maxOutputTokens: 32_768 })
+  assert.deepEqual(modelLimits('session', 'qwen-local'), { contextWindow: 65_536, maxOutputTokens: 32_768 })
   assert.equal(modelLimits('text', 'unknown'), null)
 })

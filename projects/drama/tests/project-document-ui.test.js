@@ -199,7 +199,7 @@ test('活动执行优先于旧失败，不把执行中染为完成或错误',asy
 
 test('短剧信息在短剧与原稿编辑，删除在顶部工具末尾，版本和意见保留',async t=>{
  const {dom,root}=fixture(t);let p=createProjectDocument({id:'p_layout',name:'入口调整'}),saved,removed=0;const state={documentStage:'delivery'},view=createProjectDocumentView(root,{project:p,state,remove:()=>removed++,request:async()=>({}),save:async c=>{saved=c;p={...p,basic_info:{...p.basic_info,...c.value}};return p}});t.after(()=>view.dispose());const buttons=label=>[...root.querySelectorAll('button')].filter(b=>b.textContent===label),click=label=>buttons(label)[0].click()
- assert.equal(buttons('编辑短剧信息').length,0);assert.equal(buttons('删除短剧').length,1);assert.equal(root.querySelectorAll('.production-project-tools button').length,3);assert.equal(root.querySelector('.production-project-tools').lastElementChild.textContent,'删除短剧');assert.equal(buttons('执行本步骤').length,0);assert.equal(buttons('按设置分集并导出').length,0);assert.equal(buttons('编辑输出规格').length,1)
+ assert.equal(buttons('编辑短剧信息').length,0);assert.equal(buttons('删除短剧').length,1);assert.equal(root.querySelectorAll('.production-project-tools button').length,4);{const toggle=root.querySelector('.production-review-toggle');assert.equal(toggle.textContent,'AI审核：开');assert.equal(toggle.getAttribute('aria-checked'),'true');toggle.click();await tick();assert.deepEqual(saved,{kind:'review_setting',stage:'project',enabled:false});saved=undefined}assert.equal(root.querySelector('.production-project-tools').lastElementChild.textContent,'删除短剧');assert.equal(buttons('执行本步骤').length,0);assert.equal(buttons('按设置分集并导出').length,0);assert.equal(buttons('编辑输出规格').length,1)
  openStep(root,'clip_arrangement');assert.equal(root.querySelector('.node-ui-execution button').textContent,'执行本步骤');const opinion=root.querySelector('.node-ui-opinion');opinion.value='尊重原著，保留对白';opinion.dispatchEvent(new dom.window.Event('input'));root.querySelector('[data-stage=project]').click();assert.equal(buttons('编辑短剧信息').length,1);assert.equal(root.querySelector('.production-project-header').textContent.includes('编辑短剧信息'),false);click('编辑短剧信息');assert.equal(root.querySelector('dialog textarea'),null);const input=root.querySelector('dialog [name=title]');input.value='新标题';await root.querySelector('dialog form').onsubmit({preventDefault(){}});await tick();assert.equal(saved.kind,'basic_info');assert.equal(saved.expected_revision,0);assert.match(root.querySelector('.production-project-header h2').textContent,/新标题/);assert.equal(removed,0);click('删除短剧');assert.equal(removed,1);openStep(root,'clip_arrangement');assert.equal(root.querySelector('.node-ui-opinion').value,'尊重原著，保留对白')
 })
 
@@ -213,8 +213,8 @@ test('短剧编辑复用旧字段弹框，失败保留输入/自定义语言，�
 })
 
 test('添加短剧保持原创建弹框与导入字段，不要求填写JSON',async t=>{
- const {root}=fixture(t);let submitted;const dialog=projectDialog(root,async fields=>{submitted=fields},{maxScriptBytes:24*1024*1024});assert.ok(dialog.querySelector('form.create'));assert.equal(dialog.querySelector('textarea'),null);assert.equal(dialog.querySelector('#project-mode').value,'script');dialog.querySelector('#title').value='新增短剧';await dialog.querySelector('form').onsubmit({preventDefault(){}});assert.match(dialog.querySelector('[role=alert]').textContent,/导入或选择剧本/);assert.equal(submitted,undefined)
- const file=dialog.querySelector('input[type=file]');Object.defineProperty(file,'files',{value:[{name:'原稿.txt',size:12,text:async()=> '第一集：张飞进入营帐。'}],configurable:true});await file.onchange();dialog.querySelector('#aspect').value='16:9';await dialog.querySelector('form').onsubmit({preventDefault(){}});assert.equal(submitted.basic_info.name,'新增短剧');assert.equal(submitted.basic_info.aspect_ratio,'16:9');assert.equal(submitted.basic_info.original_script_filename,'原稿.txt');assert.equal(submitted.basic_info.original_script,'第一集：张飞进入营帐。');assert.equal(root.querySelectorAll('dialog,.panel-dialog-overlay').length,0)
+ const {root}=fixture(t);let submitted;const dialog=projectDialog(root,async fields=>{submitted=fields},{maxScriptBytes:24*1024*1024});assert.ok(dialog.querySelector('form.create'));assert.equal(dialog.querySelector('textarea'),null);assert.equal(dialog.querySelector('#project-mode').value,'script');assert.equal(dialog.querySelector('#aspect').value,'16:9');assert.equal(dialog.querySelector('#episode-minutes').value,'3');dialog.querySelector('#title').value='新增短剧';await dialog.querySelector('form').onsubmit({preventDefault(){}});assert.match(dialog.querySelector('[role=alert]').textContent,/导入或选择剧本/);assert.equal(submitted,undefined)
+ const file=dialog.querySelector('input[type=file]');Object.defineProperty(file,'files',{value:[{name:'原稿.txt',size:12,text:async()=> '第一集：张飞进入营帐。'}],configurable:true});await file.onchange();dialog.querySelector('#aspect').value='16:9';dialog.querySelector('#episode-minutes').value='2';await dialog.querySelector('form').onsubmit({preventDefault(){}});assert.equal(submitted.basic_info.name,'新增短剧');assert.equal(submitted.basic_info.aspect_ratio,'16:9');assert.equal(submitted.basic_info.episode_minutes,2);assert.equal(submitted.basic_info.original_script_filename,'原稿.txt');assert.equal(submitted.basic_info.original_script,'第一集：张飞进入营帐。');assert.equal(root.querySelectorAll('dialog,.panel-dialog-overlay').length,0)
 })
 
 test('编辑与添加共用创建表单，回填当前原稿且不读正文，换稿随资料一次提交',async t=>{
@@ -464,6 +464,17 @@ test('资产设定按人物/服装/道具/场景分tab展示，键盘切换且�
  assert.equal([...root.querySelectorAll('button')].some(b=>b.textContent==='人工检查确认'),false)
 })
 
+test('全剧只有一集：短剧本不提示低于参考范围，分镜时长与剧本估时比较',t=>{
+ const {root}=fixture(t),p=shotListProject();p.script_adaptation.data.episodes.splice(1)
+ const episode=p.script_adaptation.data.episodes[0],actual=p.shot_design.shots.flatMap(shot=>shot.beats).reduce((sum,beat)=>sum+beat.duration_seconds,0)
+ episode.scenes=[{...episode.scenes[0],estimated_seconds:Math.round(actual)}];p.shot_design.shots.forEach(shot=>{shot.episode_id=episode.id})
+ const script=createProjectDocumentView(root,{project:p,state:{documentStage:'script_adaptation'},request:async()=>({body:'正文',characters:2,end:2})})
+ const note=root.querySelector('.production-episode-estimate');assert.equal(note.dataset.tone,'ok');assert.doesNotMatch(note.textContent,/参考范围/);assert.match(root.querySelector('.production-episode-plan').textContent,/需要分集时，每集参考 3 分钟.*只有一集，按实际时长/);script.dispose()
+ const show=project=>{const view=createProjectDocumentView(root,{project,state:{documentStage:'shot_design'},request:async()=>({})}),node=root.querySelector('.production-episode-duration'),result=[node.dataset.tone,node.textContent];view.dispose();return result}
+ const same=show(p);assert.equal(same[0],'ok');assert.doesNotMatch(same[1],/低于|超出|比剧本估时/)
+ const longer=structuredClone(p);longer.script_adaptation.data.episodes[0].scenes[0].estimated_seconds=Math.round(actual*3);const off=show(longer);assert.equal(off[0],'warning');assert.match(off[1],/比剧本估时短/)
+})
+
 test('剧集制作按集展示和执行：切换分集tab只显示该集的镜头和资产，执行请求带该集ID；资产设定大分类显示全剧',async t=>{
  const {root}=fixture(t),p=shotListProject(),requests=[],saved=[]
  p.script_adaptation.data.episodes.push({id:'episode_two',title:'集结',scenes:[{scene_number:1,location:'平原',time:'日',interior_exterior:'外景',estimated_seconds:60,body:'artifacts/script2.txt'}]})
@@ -476,7 +487,7 @@ test('剧集制作按集展示和执行：切换分集tab只显示该集的镜�
  assert.equal(root.querySelector('.production-section h3').textContent,'第1集 · 分镜');const first=cards();assert.equal(first,p.shot_design.shots.length-1)
  episodes()[1].click();assert.equal(root.querySelector('.production-section h3').textContent,'第2集 · 分镜');assert.equal(cards(),1);
  // 本集标题后显示剧本估时与分镜实际时长；分镜时长不在每集参考范围内时提示。
- {const duration=root.querySelector('.production-episode-duration'),actual=p.shot_design.shots.at(-1).beats.reduce((sum,beat)=>sum+beat.duration_seconds,0);assert.match(duration.textContent,/剧本估时 1 分 00 秒，分镜时长 /);assert.equal(duration.dataset.tone,actual<240||actual>360?'warning':'ok');assert.match(duration.textContent,/低于每集 4～6 分钟的范围/)}
+ {const duration=root.querySelector('.production-episode-duration'),actual=p.shot_design.shots.at(-1).beats.reduce((sum,beat)=>sum+beat.duration_seconds,0);assert.match(duration.textContent,/剧本估时 1 分 00 秒，分镜时长 /);assert.equal(duration.dataset.tone,actual<144||actual>216?'warning':'ok');assert.match(duration.textContent,/低于每集 2.4～3.6 分钟的范围/)}
 assert.match(root.querySelector('.production-shot-summary').textContent,/第2集 · 1 个镜头/)
  // 过期提示：第2集tab和分镜步骤带过期标记，内容区有提示，可人工确认内容仍然有效；第1集没有
  assert.equal(episodes()[1].dataset.stale,'true');assert.equal(episodes()[0].dataset.stale,undefined);assert.equal(root.querySelector('.production-episode-steps [data-stage=shot_design]').dataset.stale,'true')
@@ -646,4 +657,33 @@ test('视图重绘时同一视频地址复用同一元素',async t=>{
  const next=structuredClone(p);next.basic_info.name='重绘'
  view.update(next)
  assert.equal(root.querySelector('video'),before)
+})
+
+test('AI审核未通过的节点显示“人工通过”，点击提交后变为已完成；其他状态、已作废和执行中不显示',async t=>{
+ const {root}=fixture(t),p=shotListProject(),saved=[],find=()=>[...root.querySelectorAll('button')].find(b=>b.textContent==='人工通过')
+ const show=(stage,change,extra={})=>{const project=structuredClone(p);Object.assign(projectNodeStates(project)[stage],{status:'rejected',reason:'全文：仍需补充动作'},change);return createProjectDocumentView(root,{project,state:{documentStage:stage},...extra})}
+ p.video_prompt.items=[{id:'prompt_a',clip_id:'clip_a',mode:'text',revision:1,prompt_ref:'artifacts/a.txt',reference_images:[],voice_references:[]}]
+ for(const stage of ['script_adaptation','asset_design','shot_design','video_prompt']){const view=show(stage);assert.ok(find(),stage);view.dispose()}
+ for(const [stage,change]of [['shot_design',{status:'confirmed'}],['shot_design',{reason:'已作废：引用的资产已不再收录'}],['clip_arrangement',{}]]){const view=show(stage,change);assert.equal(find(),undefined,stage+JSON.stringify(change));view.dispose()}
+ {const view=show('script_adaptation',{status:'draft',reason:'人工修改，待重新核对'});assert.ok(find(),'人工编辑后可人工通过');view.dispose()}
+ {const empty=createProjectDocument({id:'p_empty',name:'空'});empty.node_states.asset_design.status='draft';const view=createProjectDocumentView(root,{project:empty,state:{documentStage:'asset_design'}});assert.equal(find(),undefined,'没有内容时不显示');view.dispose()}
+ const passed=structuredClone(p);Object.assign(projectNodeStates(passed).shot_design,{status:'confirmed',reason:'AI审核未通过，已人工通过'})
+ const view=show('shot_design',{},{save:async command=>{saved.push(command);return passed}});t.after(()=>view.dispose())
+ assert.equal(root.querySelector('.production-section .node-data-tag').textContent,'未通过')
+ find().click();await tick()
+ assert.deepEqual(saved,[{kind:'approve_review',stage:'shot_design',expected_revision:projectNodeStates(p).shot_design.product_revision}])
+ assert.equal(find(),undefined);assert.match(root.querySelector('.node-ui-failure').textContent,/已人工通过/)
+})
+
+test('视频提示词导出链接：没有提示词时不显示，单集只有全部，多集另有本集并带集ID',t=>{
+ const {root}=fixture(t),links=()=>[...root.querySelectorAll('.production-prompt-export a')],show=p=>createProjectDocumentView(root,{project:p,sessionId:'session',state:{documentStage:'video_prompt'},request:async()=>({body:'正文',characters:2,end:2})})
+ const p=shotListProject(),shot=p.shot_design.shots[0],episode=p.script_adaptation.data.episodes[0]
+ p.script_adaptation.data.episodes=[episode];let view=show(p);assert.equal(links().length,0);view.dispose()
+ p.clip_arrangement.clips=[{id:'clip_one',sequence:1,mode:'text',duration_seconds:8,first_image_id:null,last_image_id:null,sources:[{shot_id:shot.id,beat_ids:shot.beats.map(b=>b.id)}]}]
+ p.video_prompt.items=[{id:'prompt_one',clip_id:'clip_one',mode:'text',revision:1,prompt_ref:'artifacts/prompt_one.txt',reference_images:[],voice_references:[]}]
+ view=show(p);assert.deepEqual(links().map(a=>[a.textContent,a.getAttribute('href')]),[['导出全部提示词 TXT','/api/drama/production-prompts?session_id=session']]);view.dispose()
+ p.script_adaptation.data.episodes=[episode,{...structuredClone(episode),id:'episode_two',title:'集结'}]
+ view=show(p);t.after(()=>view.dispose())
+ assert.deepEqual(links().map(a=>a.textContent),['导出本集提示词 TXT','导出全部提示词 TXT']);assert.equal(new URL(links()[0].href,'http://x').searchParams.get('unit_id'),episode.id)
+ root.querySelectorAll('.production-episode-tabs [role=tab]')[1].click();assert.deepEqual(links().map(a=>a.textContent),['导出全部提示词 TXT'],'本集没有提示词时只保留全部')
 })

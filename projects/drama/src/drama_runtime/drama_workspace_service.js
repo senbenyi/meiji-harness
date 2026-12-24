@@ -181,6 +181,7 @@ export class ProjectWorkspaceService extends EventEmitter {
           name: input.name.trim(),
           creation_mode: input.creation_mode || "剧本",
           aspect_ratio: input.aspect_ratio || "9:16",
+          episode_minutes: input.episode_minutes ?? 3,
         },
         body = input.original_script ?? "";
       if (
@@ -188,6 +189,8 @@ export class ProjectWorkspaceService extends EventEmitter {
         Buffer.byteLength(body) > 24 * 1024 * 1024
       )
         throw new TypeError("原稿不能超过24MiB");
+      if (!(typeof info.episode_minutes === "number" && info.episode_minutes >= 1 && info.episode_minutes <= 30))
+        throw new TypeError("单集时长需为1～30分钟");
       if (row) {
         if (row.deleted) throw new Error("短剧已删除");
         if (JSON.stringify(row.info) !== JSON.stringify(info))

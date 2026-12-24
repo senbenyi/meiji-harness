@@ -25,7 +25,6 @@ test('结构、编号、原语对白、说话人和切镜错误在保存前拒�
   {...valid,detailed_description:valid.detailed_description+' <Picture 9>'},
   {...valid,detailed_description:valid.detailed_description.replace('来战！','迎战！')},
   {...valid,detailed_description:valid.detailed_description.replace('(S1) says','(S2) says')},
-  {...valid,detailed_description:valid.detailed_description+' [Shot 2] At 00:10.000, Cut away.'},
   {...valid,detailed_description:valid.detailed_description+' [Shot 3] At 00:03.000, Cut away.'},
   {...valid,detailed_description:valid.detailed_description+' Cut to a close-up.'},
   {...valid,detailed_description:valid.detailed_description+' 随后切到张飞的近景。'},
@@ -33,6 +32,8 @@ test('结构、编号、原语对白、说话人和切镜错误在保存前拒�
   {...valid,overall_soundscape:'a'.repeat(7001)}
  ]
  for(const fields of invalid)assert.throws(()=>compilePrompt(unit,fields),/H3提示词/)
+ // 越界的切镜时间由程序按节拍边界改正，不再退回模型。
+ assert.match(compilePrompt(unit,{...valid,detailed_description:valid.detailed_description+' [Shot 2] At 00:10.000, Cut away.'}),/\[Shot 2\] At 00:0\d\.\d{3}, Cut away/)
  // 描述文字可以用中文书写；固定结构保持原样。
  assert.match(compilePrompt(unit,{...valid,detailed_description:valid.detailed_description+' 营帐内烛光摇曳，镜头缓慢推近。',overall_soundscape:'帐外风声，帐内烛火轻响。'}),/营帐内烛光摇曳/)
  assert.throws(()=>parsePrompt(unit,'普通中文旧提示词'),/重新生成/)
@@ -46,7 +47,7 @@ test('文本、首帧及首尾帧按base三段编译，音频独立编号并绑�
  assert.throws(()=>compilePrompt(unit,{...fields,subject_definitions:fields.subject_definitions.replace('<Audio 1> provides','<Audio 2> provides')}),/未提供/)
 })
 test('真实发送保留官方六段和图片顺序，引用变化时在视频调用前失败',async t=>{
- const f=await fixture(t);for(const stage of ['source_analysis','script_adaptation','shot_design','asset_preparation','reference_binding','clip_arrangement','video_prompt'])await f.run(stage)
+ const f=await fixture(t);await f.models.save({video:{model:'MiniMax-H3'}});for(const stage of ['source_analysis','script_adaptation','shot_design','asset_preparation','reference_binding','clip_arrangement','video_prompt'])await f.run(stage)
  let p=await f.project(),item=p.video_prompt.items[0],clip=p.clip_arrangement.clips[0]
  await f.run('video_render',{unit_id:clip.id});const sent=f.requests.filter(r=>r.path==='/videos/generations')[0].body
  assert.equal(sent.prompt,(await f.projects.documents.readArtifact(p.basic_info.id,item.prompt_ref)).toString());assert.ok(sent.prompt.startsWith('subject_definitions:\n'));assert.ok(sent.prompt.includes('<Subject 1>'));assert.ok(sent.prompt.includes('<d>[Chinese] 来战！</d>'))
@@ -59,7 +60,7 @@ test('未绑定图片的发声人保持无主体映射；漏写对白语言时�
  const {project,clip}=sample();project.shot_design.shots[0].reference_images=[{image_id:'img_b'},{image_id:'img_scene'}]
  const unit=promptContext(project,clip),fields=mockPrompt(unit)
  assert.equal(unit.material.speakers[0].subject,null);assert.equal(unit.material.dialogue_bindings[0].reference,'unreferenced speaker (S1)')
- assert.equal(unit.material.dialogue_bindings[0].dialogue,'<d>[Chinese] 来战！</d>');assert.ok(compilePrompt(unit,fields))
+ assert.equal(unit.material.dialogue_bindings[0].dialogue,'(S1)：<d>[Chinese] 来战！</d>');assert.equal(unit.material.dialogue_bindings[0].tag,'<d>[Chinese] 来战！</d>');assert.ok(compilePrompt(unit,fields))
  assert.throws(()=>compilePrompt(unit,{...fields,detailed_description:fields.detailed_description.replace('(S1) says','<Subject 1> (S1) says')}),/没有参考主体/)
  assert.throws(()=>compilePrompt(unit,{...fields,detailed_description:fields.detailed_description.replace('<d>[Chinese]','<d>')}),/缺少语言标签/)
 })
@@ -98,12 +99,34 @@ test('多个主体来源和保留说明遗漏一次返回，避免逐项修复�
  })
 })
 
-test('切镜时间在标签前时编译为官方顺序，保留原候选，越界与缺时间仍拒绝',()=>{
+test('切镜时间在标签前时编译为官方顺序，保留原候选，越界或缺时间由程序改正',()=>{
  const {unit}=sample(),fields=mockPrompt(unit)
  const body=fields.detailed_description+' At 00:03.000, [Shot 2] cut to the opponent.'
  const candidate={...fields,detailed_description:body},text=compilePrompt(unit,candidate)
  assert.equal(candidate.detailed_description,body);assert.ok(text.includes('[Shot 2] At 00:03.000, cut to the opponent.'))
- assert.ok(parsePrompt(unit,text));assert.throws(()=>compilePrompt(unit,{...fields,detailed_description:body.replace('00:03.000','00:10.000')}),/时间/)
- assert.throws(()=>compilePrompt(unit,{...fields,detailed_description:body.replace('At 00:03.000, ','')}),/切镜时间/)
+ assert.ok(parsePrompt(unit,text));assert.ok(!compilePrompt(unit,{...fields,detailed_description:body.replace('00:03.000','00:10.000')}).includes('00:10.000'),'越界时间由程序改正')
+ assert.match(compilePrompt(unit,{...fields,detailed_description:body.replace('At 00:03.000, ','')}),/\[Shot 2\] At \d{2}:\d{2}\.\d{3}, cut to/,'缺时间由程序按节拍边界补上')
  assert.throws(()=>compilePrompt(unit,{...fields,detailed_description:body.replace('[Shot 2]','[Shot 3]')}),/编号/)
+})
+
+test('对白标签与本片对白一一对应但漏写说话人编号时，程序按固定编号补上',async()=>{
+ const {validatePrompt}=await import('../src/node_box/video_prompt/runtime/h3_prompt.js')
+ const unit={mode:'text',material:{clip:{duration_seconds:5},dialogues:[{speaker_id:'c1',text:'别站着了。'}],speakers:[{character_id:'c1',label:'(S1)',subject:null}],audio:[],pictures:[],subjects:[]}}
+ const fields=validatePrompt(unit,{integrated_multimodal_description:'写实风格。[Shot 1] 中景，青青侧身让开。<d>[Chinese] 别站着了。</d>',overall_soundscape:'脚步声。',non_diegetic_music:'N/A'})
+ assert.match(fields.integrated_multimodal_description,/\(S1\)：<d>\[Chinese\] 别站着了。<\/d>/)
+ assert.throws(()=>validatePrompt(unit,{integrated_multimodal_description:'写实风格。[Shot 1] 中景。<d>[Chinese] 别站。</d>',overall_soundscape:'脚步声。',non_diegetic_music:'N/A'}),/对白/)
+})
+
+test('首镜误写时间时去掉，后续镜头漏写切镜时间时按节拍边界补上',async()=>{
+ const {validatePrompt}=await import('../src/node_box/video_prompt/runtime/h3_prompt.js')
+ const unit={mode:'text',material:{clip:{duration_seconds:9},shots:[{beats:[{duration_seconds:4},{duration_seconds:5}]}],dialogues:[],speakers:[],audio:[],pictures:[],subjects:[]}}
+ const fields=validatePrompt(unit,{integrated_multimodal_description:'写实风格。[Shot 1] At 00:04.000, 全景，门铃响。[Shot 2] 中景，侧身让开。',overall_soundscape:'脚步声。',non_diegetic_music:'N/A'})
+ assert.match(fields.integrated_multimodal_description,/\[Shot 1\] 全景/);assert.match(fields.integrated_multimodal_description,/\[Shot 2\] At 00:04\.000, 中景/)
+})
+
+test('模型把切镜时间写成各镜结束时间时，程序整体前移成开始时间',async()=>{
+ const {validatePrompt}=await import('../src/node_box/video_prompt/runtime/h3_prompt.js')
+ const unit={mode:'text',material:{clip:{duration_seconds:9},shots:[{beats:[{duration_seconds:4},{duration_seconds:5}]}],dialogues:[],speakers:[],audio:[],pictures:[],subjects:[]}}
+ const fields=validatePrompt(unit,{integrated_multimodal_description:'暖光。\n\n[Shot 1] At 00:04.000, 全景，门铃响。\n\n[Shot 2] At 00:09.000, 中景，侧身让开。',overall_soundscape:'脚步声。',non_diegetic_music:'N/A'})
+ assert.match(fields.integrated_multimodal_description,/\[Shot 1\] 全景/);assert.match(fields.integrated_multimodal_description,/\[Shot 2\] At 00:04\.000, 中景/)
 })

@@ -68,7 +68,7 @@ export async function prepareText(projects,project,input){
   if(checkpoint){
    const task=projects.records.tasks.store.read(projects.records.scope).tasks.find(row=>row.id===checkpoint.task_id)
    const report=task&&projects.records.tasks.detail(projects.records.scope,task.group_id)?.steps.findLast(row=>row.result?.review&&row.result.reviewed_candidate_ref===checkpoint.candidate_ref)?.result.review
-   if(report&&report.status!=='passed'&&checkpoint.product_revision===project.script_adaptation.state.product_revision){
+   if(report&&report.status!=='passed'&&checkpoint.state!=='reviewed'&&checkpoint.product_revision===project.script_adaptation.state.product_revision){
     const priorUnit=JSON.parse((await projects.documents.readArtifact(project.basic_info.id,checkpoint.unit_ref)).toString())
     if(priorUnit.episode_id===unit.episode_id)unit.material.review_feedback=report
    }
@@ -92,6 +92,11 @@ export async function afterReview(ctx,unit,unitRef){
   return p
  })
  return {unit,unitRef}
+}
+/** 人工通过认可整部剧本：全部当前集记为已审核。 */
+export function approveReview(project){
+ const {data,state}=project.script_adaptation
+ state.episode_reviews=data.episodes.map(ch=>structuredClone(ch))
 }
 export function requiresConfirmation(project){
  const {data,state}=project.script_adaptation

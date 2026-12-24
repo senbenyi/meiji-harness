@@ -333,7 +333,7 @@ export class ProjectDocumentStore {
       if (!(episode_minutes >= 1 && episode_minutes <= 30) || !(episode_tolerance >= 0 && episode_tolerance <= 0.5))
         throw new TypeError("每集参考时长需为1～30分钟，浮动比例需为0～50%");
       if (typeof visual_style !== "string" || visual_style.length > 600) throw new TypeError("视觉基调需为不超过600字的文字");
-      document.basic_info = { id: document.basic_info.id, ...basic, episode_minutes, episode_tolerance, visual_style };
+      document.basic_info = { id: document.basic_info.id, ...basic, episode_minutes, episode_tolerance, visual_style, ...(typeof document.basic_info.review_enabled === "boolean" ? { review_enabled: document.basic_info.review_enabled } : {}) };
       assertProjectDocument(document);
       if (source !== undefined) {
         if (
@@ -408,6 +408,16 @@ export class ProjectDocumentStore {
       const node=projectNodeStates(document)[stage];if(!node?.rules)throw new TypeError('此步骤不使用模型规则');
       node.rules={...node.rules,book:changeRuleBook(node.rules.book||defaults,command)};
       return document;
+    });
+  }
+  /** AI审核开关：只记录设置，不改产物版本，不使下游过期。 */
+  async saveReviewSetting(id, enabled) {
+    if (typeof enabled !== "boolean") throw new TypeError("审核开关需为是或否");
+    return this.#serial(id, async () => {
+      const document = await this.read(id);
+      document.basic_info.review_enabled = enabled;
+      document.document_revision++;
+      return this.#save(id, assertProjectDocument(document));
     });
   }
   async saveOpinion(id, stage, opinion, { previous } = {}) {

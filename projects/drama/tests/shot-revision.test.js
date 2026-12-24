@@ -69,7 +69,7 @@ test('实际生成9镜头→局部修订1镜头→完整候选保存并独立审
    change.shot_updates[0].shot.beats[0].action+='，落脚后稳住身体';rawPatch=structuredClone(change)
    if(attempts++===0){
     projectBeforeRevision=await context.projects.documents.read(f.context.projectId)
-    change.shot_updates[0].shot.beats[0].dialogues[0].speaker='不存在的人物'
+    change.shot_removals=[{shot_number:99,reason:'越界序号'}]
    }else assert.deepEqual(await context.projects.documents.read(f.context.projectId),projectBeforeRevision)
    return reply([call('submit_candidate',{output:change})])
   }
@@ -85,7 +85,7 @@ test('实际生成9镜头→局部修订1镜头→完整候选保存并独立审
  for(let i=0;i<9;i++)if(i!==5)assert.deepEqual(mergedReview.shots[i],baseline.shots[i])
  assert.match(mergedReview.shots[5].beats[0].action,/落脚后稳住身体/)
  assert.equal(attempts,2)
- assert.ok(detail.steps.some(s=>s.kind==='revise'&&s.result?.trace?.activities.some(a=>a.status==='failed'&&a.detail.includes('名称不存在'))))
+ assert.ok(detail.steps.some(s=>s.kind==='revise'&&s.result?.trace?.activities.some(a=>a.status==='failed'&&a.detail.includes('序号不存在'))))
  const step=detail.steps.find(s=>s.kind==='revise'&&s.result?.candidate_ref),saved=JSON.parse((await f.projects.documents.readArtifact(f.created.project_id,step.result.candidate_ref)).toString())
  assert.deepEqual(candidateView(await f.project(),saved).shots,mergedReview.shots);assert.equal((await f.project()).shot_design.shots.length,9)
  const trace=JSON.parse((await f.projects.documents.readArtifact(f.created.project_id,step.result.trace.file_ref)).toString())

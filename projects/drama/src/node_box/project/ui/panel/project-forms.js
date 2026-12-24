@@ -65,7 +65,15 @@ export function projectDialog(root, save, { listScripts, readScript, maxScriptBy
     o.value = v;
     aspect.append(o);
   }
-  aspect.value = info?.aspect_ratio || "9:16";
+  aspect.value = info?.aspect_ratio || "16:9";
+  const minutes = field("单集时长（分钟）", editing ? "edit-project-minutes" : "episode-minutes", element("input"));
+  minutes.name = "episode_minutes";
+  minutes.type = "number";
+  minutes.min = 1;
+  minutes.max = 30;
+  minutes.step = 0.5;
+  minutes.required = true;
+  minutes.value = String(info?.episode_minutes ?? 3);
   const error = element("div", "", "error");
   error.setAttribute("role", "alert");
   const footer = element("footer", "", "footer"),
@@ -80,7 +88,7 @@ export function projectDialog(root, save, { listScripts, readScript, maxScriptBy
     head,
     element(
       "p",
-      editing ? "修改短剧信息；需要更换剧本时重新导入，保存后保留原稿历史。" : "选择创作模式，填写标题和画幅；剧本模式需要导入剧本。",
+      editing ? "修改短剧信息；需要更换剧本时重新导入，保存后保留原稿历史。" : "选择创作模式，填写标题、画幅和单集时长；剧本模式需要导入剧本。",
     ),
     form,
   );
@@ -163,7 +171,7 @@ export function projectDialog(root, save, { listScripts, readScript, maxScriptBy
     }
     submit.disabled = true;
     try {
-      const basic_info = {name: name.value.trim(), creation_mode: mode.value === 'script' ? '剧本' : '自由创作', aspect_ratio: aspect.value};
+      const basic_info = {name: name.value.trim(), creation_mode: mode.value === 'script' ? '剧本' : '自由创作', aspect_ratio: aspect.value, episode_minutes: Number(minutes.value)};
       await save(editing ? {basic_info, ...(mode.value === 'script' && scriptChanged && text.trim() ? {source:{text, original_name:filename}} : {})}
         : {basic_info:{...basic_info, original_script_filename:mode.value === 'script' ? filename : '', original_script:mode.value === 'script' ? text : ''}});
       dialog.close();

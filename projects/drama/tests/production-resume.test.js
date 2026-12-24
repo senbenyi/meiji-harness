@@ -12,7 +12,7 @@ async function readyForVideo(t){
   p=await f.project();await f.edit({kind:'confirm_stage',stage:'video_prompt',expected_revision:p.node_states.video_prompt.product_revision}).catch(()=>{})
   return f
 }
-const videoRequests=f=>f.requests.filter(r=>r.path==='/videos/generations').length
+const videoRequests=f=>f.requests.filter(r=>r.path.startsWith('/videos/')).length
 // 模拟进程崩溃：已结束记录不可经事务改写，直接把库里该组任务改回执行中；再走服务启动时的恢复与续接两步。
 function setStatus(f,groupId,status,reason=''){const {tasks,scope}=f.projects.records;tasks.store.database.prepare(`UPDATE agent_tasks SET data=json_set(data,'$.task_status',?,'$.end_reason',?) WHERE scope=? AND group_id=?`).run(status,reason,scope,groupId)}
 const markRunning=(f,groupId)=>setStatus(f,groupId,'running')

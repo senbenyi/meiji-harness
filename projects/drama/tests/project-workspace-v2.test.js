@@ -25,6 +25,11 @@ test('新入口纯程序创建V3并保持幂等、短剧归属与外置原稿',a
  assert.equal((await f.projects.context(context.sessionId,context.projectId)).basic_info.id,c.project_id)
  const task=f.records.tasks.detail(f.records.scope,c.group_id);assert.deepEqual(task.steps.map(s=>s.executor),['program']);assert.equal(task.tasks[0].metadata.document_version,4);assert.equal(boxReport(task).session_id,c.session_id)
 })
+test('创建时写入单集时长：缺省3分钟，指定值生效，超出1～30分钟拒绝',async t=>{
+ const f=await fixture(t),{c}=await created(f);assert.equal((await f.projects.snapshot(c.session_id)).project.basic_info.episode_minutes,3)
+ const two=await f.projects.create({name:'两分钟',original_script:'原稿',episode_minutes:2},{sessionId:'source',requestId:'create-2'});assert.equal((await f.projects.snapshot(two.session_id)).project.basic_info.episode_minutes,2)
+ await assert.rejects(f.projects.create({name:'太长',original_script:'原稿',episode_minutes:40},{sessionId:'source',requestId:'create-3'}),/单集时长需为1～30分钟/)
+})
 test('人工编辑走Task，冲突保留旧产物，重试不重复写入',async t=>{
  const f=await fixture(t),{c,context}=await created(f),p=(await f.projects.snapshot(c.session_id)).project,command={kind:'product',stage:'script_adaptation',expected_revision:0,value:{...p.script_adaptation.data,title:'尊重原著'}}
  const result=await f.projects.edit(command,{...context,requestId:'manual-1'});assert.equal(result.project.script_adaptation.data.title,'尊重原著');assert.equal(result.project.script_adaptation.state.status,'draft')

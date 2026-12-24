@@ -1,12 +1,13 @@
 import {assertUpstreamFresh,clearStale} from '../../../drama_runtime/stale.js'
 import {clipEpisodeId} from '../../clip_arrangement/runtime/pipeline.js'
 import {readScript,scriptText} from '../../../shared/text/script.js'
+import {promptsText,promptsFileName} from '../../video_prompt/runtime/export.js'
 import {projectNodeStates} from '../../../shared/production/production_stages.js'
 import {nodeBoxes,manualStage} from '../../registry.js'
 import {MemoryMaintenance} from '../../../memory/maintenance.js'
 import {randomUUID} from 'node:crypto'
 import {modelClient} from '@agent-modules/http-client'
-import {projectStages,stageProduct} from '../../../shared/production/production_stages.js'
+import {projectStages,stageProduct,hasTextProduct} from '../../../shared/production/production_stages.js'
 import {ImageStore} from '../../../library/image_store.js'
 import {createProductionExecutors} from './executor_registry.js'
 import {readJSON} from './execution_support.js'
@@ -50,6 +51,7 @@ export class ProductionService {
     for(const task of latest.values())try{const detail=this.projects.records.tasks.detail(this.projects.records.scope,task.group_id);await this.projects.documents.mutate(task.metadata.project_id,p=>{if(projectNodeStates(p)[task.node_type].status==='partial'){projectNodeStates(p)[task.node_type].status='draft';projectNodeStates(p)[task.node_type].reason=detail.reason||'上次执行中断，可从检查点继续'}return p})}catch(error){if(error.code!=='ENOENT')throw error}
   }
   async exportScript(project){if(!project.script_adaptation.data.episodes.length)throw new TypeError('尚无集剧本');return scriptText(await readScript(this.projects.documents,project))}
+  async exportPrompts(project,episodeId){return {name:promptsFileName(project,episodeId),text:await promptsText(this.projects.documents,project,episodeId)}}
   executorFor(stage){const executor=this.executors.get(stage);if(!executor)throw new TypeError(`未知制作步骤：${stage}`);return executor}
   plan(task){return task.metadata.production?this.executorFor(task.node_type).plan(task):[{kind:task.action,name:task.name,executor:'program'}]}
   notify(task){this.projects.emit('updated',{project_id:task.metadata.project_id,session_ids:[task.metadata.session_id]})}
@@ -84,13 +86,13 @@ export class ProductionService {
       // 上一步已过期时不能以它为输入：指定集只看该集，指定分片看它所在的集，否则看全部集。
       {const unit=options.unit_id&&options.unit_id!=='script'?options.unit_id:null,clip=unit&&project.clip_arrangement.clips.find(row=>row.id===unit);assertUpstreamFresh(project,stage,clip?clipEpisodeId(project,clip):unit)}
       let instruction=stage==='script_adaptation'&&source==='conversation'?(options.instruction||''):options.instruction??projectNodeStates(project)[stage].opinion
-      const metadata={production:true,document_version:4,text_contract_version:stage==='script_adaptation'?2:stage==='shot_design'?6:stage==='asset_design'?1:stage==='video_prompt'?4:2,project_id:id,session_id:sessionId,source_session_id:sessionId,instruction,goal:stage==='script_adaptation'?'完整阅读原剧本，按用户要求改编成适合拍成视频的完整剧本':instruction||`执行${projectStages.find(s=>s.id===stage).title}`,options,source_revision_id:project.source.current_revision_id}
+      const metadata={production:true,document_version:4,text_contract_version:stage==='script_adaptation'?2:stage==='shot_design'?6:stage==='asset_design'?1:stage==='video_prompt'?5:2,project_id:id,session_id:sessionId,source_session_id:sessionId,instruction,goal:stage==='script_adaptation'?'完整阅读原剧本，按用户要求改编成适合拍成视频的完整剧本':instruction||`执行${projectStages.find(s=>s.id===stage).title}`,options,source_revision_id:project.source.current_revision_id}
       if(stage==='script_adaptation'){
         metadata.operation=nodeBoxes[stage].pipeline.taskAction(project,options)
         metadata.request_context=nodeBoxes[stage].pipeline.requestContext({projects,project,input:options,context,instruction})
         if(options.resume_of){const prior=projects.records.tasks.detail(projects.records.scope,options.resume_of)?.tasks[0];if(prior&&prior.node_type===stage&&prior.metadata.project_id===id){if(prior.metadata.request_context)metadata.request_context=prior.metadata.request_context;if(prior.metadata.operation)metadata.operation=prior.metadata.operation;metadata.goal=prior.metadata.goal;if(options.instruction===undefined)metadata.instruction=instruction=prior.metadata.instruction}}
       }
-      if(options.resume_of){const previous=projects.records.tasks.detail(projects.records.scope,options.resume_of),task=previous?.tasks[0];if(!task||task.metadata.project_id!==id||task.node_type!==stage||!terminal(previous.status)||task.metadata.source_revision_id!==project.source.current_revision_id)throw new TypeError('续接任务不属于同短剧/阶段/来源版本');if(task.metadata.instruction!==instruction)throw new TypeError('续接时意见需保持原任务一致；更改目标请重新生成');if(['script_adaptation','asset_design','shot_design','video_prompt'].includes(stage)&&task.metadata.text_contract_version!==(stage==='script_adaptation'?2:stage==='shot_design'?6:stage==='asset_design'?1:stage==='video_prompt'?4:2))throw new TypeError('文本产物契约已更新，请重新生成');if(stage==='source_analysis'&&previous.steps.some(s=>['generate','review','revise'].includes(s.kind)))throw new TypeError('原著解析已改为程序执行，请重新执行本步骤');const priorSnapshot=await readJSON(projects,id,task.metadata.snapshot_ref);if(!task.metadata.rule_snapshot_ref&&JSON.stringify(projectNodeStates(priorSnapshot)[stage].rules)!==JSON.stringify(projectNodeStates(project)[stage].rules))throw new TypeError('规则已变化，请重新生成')
+      if(options.resume_of){const previous=projects.records.tasks.detail(projects.records.scope,options.resume_of),task=previous?.tasks[0];if(!task||task.metadata.project_id!==id||task.node_type!==stage||!terminal(previous.status)||task.metadata.source_revision_id!==project.source.current_revision_id)throw new TypeError('续接任务不属于同短剧/阶段/来源版本');if(task.metadata.instruction!==instruction)throw new TypeError('续接时意见需保持原任务一致；更改目标请重新生成');if(['script_adaptation','asset_design','shot_design','video_prompt'].includes(stage)&&task.metadata.text_contract_version!==(stage==='script_adaptation'?2:stage==='shot_design'?6:stage==='asset_design'?1:stage==='video_prompt'?5:2))throw new TypeError('文本产物契约已更新，请重新生成');if(stage==='source_analysis'&&previous.steps.some(s=>['generate','review','revise'].includes(s.kind)))throw new TypeError('原著解析已改为程序执行，请重新执行本步骤');const priorSnapshot=await readJSON(projects,id,task.metadata.snapshot_ref);if(!task.metadata.rule_snapshot_ref&&JSON.stringify(projectNodeStates(priorSnapshot)[stage].rules)!==JSON.stringify(projectNodeStates(project)[stage].rules))throw new TypeError('规则已变化，请重新生成')
         if(task.metadata.memory_snapshot_ref)metadata.memory_snapshot_ref=task.metadata.memory_snapshot_ref
         if(task.metadata.rule_snapshot_ref)metadata.rule_snapshot_ref=task.metadata.rule_snapshot_ref
         if(textStages.includes(stage)&&!metadata.rule_snapshot_ref)throw new TypeError('任务规格契约已更新，请重新生成')
@@ -122,9 +124,48 @@ export class ProductionService {
   async wait(groupId){return this.pending.get(groupId)||this.complete(groupId)}
   async cancel(groupId,{sessionId,projectId}){const project=await this.projects.context(sessionId,projectId),detail=this.projects.records.tasks.detail(this.projects.records.scope,groupId);if(!detail?.tasks[0]?.metadata.production)throw new TypeError('程序保存是原子操作，不能取消；请等待保存结果');if(detail?.tasks[0]?.metadata.project_id!==project.basic_info.id)throw new TypeError('任务不属于当前短剧');this.projects.records.tasks.cancel(this.projects.records.scope,groupId,'用户停止');return {cancelled:true,group_id:groupId}}
   async confirm(document,stage){if(!nodeBoxes[stage])throw new TypeError('未知制作步骤');await nodeBoxes[stage].confirm?.call(this,document);await this.images.validate(document)}
+  /** 最近一次制作任务停在审核步骤（未通过、出错或被停止）时返回该任务与步骤。 */
+  unresolvedReview(projectId,stage){
+    const {records}=this.projects,task=records.tasks.store.read(records.scope,{steps:false}).tasks.filter(row=>row.metadata?.production&&row.metadata.project_id===projectId&&row.node_type===stage).sort((a,b)=>b.queue_order-a.queue_order)[0]
+    if(!task||!['rejected','failed','cancelled'].includes(task.task_status))return null
+    const detail=records.tasks.detail(records.scope,task.group_id),step=detail.steps.at(-1)
+    return step?.kind==='review'&&step.metadata.candidate_ref?{task,detail,step}:null
+  }
+  /** 人工通过：AI节点未通过或待核对时由人认可当前产物，节点改为完成；产物和任务历史中的审核结论不变。 */
+  async approveReview(ctx,stage,expectedRevision){
+    const {projects}=this,id=ctx.task.metadata.project_id,title=projectStages.find(row=>row.id===stage)?.title
+    if(!textStages.includes(stage))throw new TypeError('此步骤没有AI审核，不需要人工通过')
+    // 停在审核步骤的任务：把该单元记为已审核，续接时跳过；不指定集的任务可能还有未执行的集。
+    const found=this.unresolvedReview(id,stage);let checkpoint=null,remaining=0,finished=null
+    if(found){
+      const {task,detail,step}=found,unitRef=step.metadata.unit_ref,manifest=await readJSON(projects,id,step.metadata.manifest_ref),unitId=(await readJSON(projects,id,unitRef)).id
+      const done=new Set([...Object.keys(manifest.completed),...detail.steps.filter(row=>row.result?.accepted_ref).map(row=>row.result.unit_id),unitId])
+      remaining=manifest.units.filter(row=>!done.has(row.id)).length
+      // 视频提示词按分片建单元：一集的分片全部完成才算这集完成。
+      if(remaining){const episodeOf=async row=>(await readJSON(projects,id,row.ref)).episode_id,open=new Set(await Promise.all(manifest.units.filter(row=>!done.has(row.id)).map(episodeOf)));finished=[...new Set(await Promise.all(manifest.units.filter(row=>done.has(row.id)).map(episodeOf)))].filter(row=>!open.has(row))}
+      checkpoint={task_id:task.id,unit_id:unitId,unit_ref:unitRef,candidate_ref:step.metadata.candidate_ref,state:'reviewed'}
+    }
+    return projects.documents.mutate(id,p=>{
+      ctx.signal.throwIfAborted();const node=projectNodeStates(p)[stage]
+      if(node.product_revision!==expectedRevision)throw Object.assign(new Error('产物已变化，请刷新后再人工通过'),{code:'EDIT_CONFLICT'})
+      if(!['rejected','draft'].includes(node.status)||node.reason.startsWith('已作废'))throw new TypeError(`${title}当前不是未通过或待核对的状态，不能人工通过`)
+      if(!hasTextProduct(p,stage))throw new TypeError(`${title}还没有内容，请先生成或人工创建`)
+      nodeBoxes[stage].pipeline.approveReview?.(p)
+      node.reason=(node.status==='rejected'?'AI审核未通过，已人工通过':'已人工通过')+(remaining?`；本次任务还有${remaining}${stage==='video_prompt'?'个分片':'集'}未执行`:'');node.status='confirmed'
+      // 仍有未执行的集时保留意见，供从检查点继续时沿用。
+      if(!remaining)node.opinion=''
+      if(checkpoint){
+        node.checkpoint={...checkpoint,product_revision:node.product_revision}
+        const unit=found.task.metadata.options?.unit_id
+        if(finished)clearStale(p,stage,finished);else if(!unit||unit==='script')clearStale(p,stage);else if(p.script_adaptation.data.episodes.some(row=>row.id===unit))clearStale(p,stage,[unit])
+      }
+      return p
+    })
+  }
   async manual(ctx,command){
     const {projects}=this,id=ctx.task.metadata.project_id,stage=command.stage||command.node_type||'project';ctx.signal.throwIfAborted()
     if(command.kind==='clear_stale')return {next:await projects.documents.mutate(id,p=>{ctx.signal.throwIfAborted();if(!clearStale(p,stage,[command.episode_id??null]))throw new TypeError('该步骤没有过期标记');return p})}
+    if(command.kind==='approve_review')return {next:await this.approveReview(ctx,stage,command.expected_revision)}
     if(command.kind==='confirm_stage'&&stage==='script_adaptation')throw new TypeError('剧本改编在审核覆盖全部集后自动确认，不提供人工确认')
     if(command.kind==='confirm_stage'&&stage==='clip_arrangement')throw new TypeError('分片编排由程序完成，不提供人工确认')
     if(command.kind==='confirm_stage'&&stage==='asset_preparation')throw new TypeError('核心资产在所需图片齐全后自动完成，不提供人工确认')

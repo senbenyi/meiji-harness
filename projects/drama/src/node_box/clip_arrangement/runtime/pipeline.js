@@ -23,7 +23,22 @@ export function arrangeClips(project,episodeId=null){
     if(episodeId&&id!==episodeId){clips.push(...project.clip_arrangement.clips.filter(clip=>clipEpisodeId(project,clip)===id).sort((a,b)=>a.sequence-b.sequence));continue}
     clips.push(...arrangeEpisode(project,shots.filter(shot=>shot.episode_id===id),order.length>1?label(id):''))
   }
-  return clips.map((clip,index)=>({...clip,sequence:index+1}))
+  return clips.map((clip,index)=>({...clip,sequence:index+1,transition:clipTransition(project,index?clips[index-1]:null,clip)}))
+}
+/**
+ * 分片与上一片如何衔接（程序按来源镜头判断）：本集第一片为start；上一片最后一个镜头延续到本片为continue；
+ * 同一场景换镜头为cut；换场景为scene_change。description写清要承接的动作或人物状态，供提示词组装。
+ */
+export function clipTransition(project,previous,clip){
+ const shotOf=id=>project.shot_design.shots.find(shot=>shot.id===id),first=shotOf(clip.sources[0]?.shot_id)
+ const last=previous&&shotOf(previous.sources.at(-1)?.shot_id)
+ if(!first||!last||last.episode_id!==first.episode_id)return {type:'start',description:'本集第一片，直接开场'}
+ const name=(kind,id)=>project.asset_library?.[kind]?.find(row=>row.id===id)?.name
+ const beatIds=previous.sources.at(-1).beat_ids,endBeat=(last.beats||[]).filter(beat=>beatIds.includes(beat.id)).at(-1)
+ const states=(last.characters||[]).filter(row=>row.presence==='on_screen'&&row.ending_state).map(row=>`${name('characters',row.character_id)||'人物'}：${row.ending_state}`).join('；')
+ if(last.id===first.id)return {type:'continue',description:['同一镜头延续上一片，机位、景别、人物站位与光线不变，从上一片结尾接着往下',endBeat?.action&&`上一片结尾：${endBeat.action}`].filter(Boolean).join('；')}
+ if(last.scene_id===first.scene_id)return {type:'cut',description:['同一场景切到新镜头，人物位置、朝向、持物和情绪与上一片结尾一致',states&&`上一片结束时${states}`,!states&&endBeat?.action&&`上一片结尾：${endBeat.action}`].filter(Boolean).join('；')}
+ return {type:'scene_change',description:`换到新场景${name('scenes',first.scene_id)?`“${name('scenes',first.scene_id)}”`:''}，不需要与上一片画面连续，重新交代场景和人物`}
 }
 function arrangeEpisode(project,shots,label){
   const beats=shots.flatMap(shot=>shot.beats.map(beat=>({shot,beat})))

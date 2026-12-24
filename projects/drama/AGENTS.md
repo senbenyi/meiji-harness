@@ -15,7 +15,7 @@
 - `src/drama_runtime/drama_document.js` 维护运行Schema和结构/引用校验；`drama_document_store.js` 保存V4与不可变文件；`drama_workspace_service.js` 提交Task、维护工作区/会话和请求幂等。
 - 当前运行文档的script_adaptation节点与新模型共用id/type/data/state，data为title及有序episodes，集含程序维护的稳定id、title和有序scenes（每场含scene_number、location、time、interior_exterior与不可变TXT正文引用body）。state保存product_revision、checkpoint和episode_reviews；审核覆盖按实际id/title及全部场次字段与正文引用核对，人工编辑清理检查点及已变化集的审核资格；只在审核覆盖全部当前集后自动确认，不提供人工检查确认。
 - 剧本改编按用户要求直接输出适合拍视频的完整剧本，产物为episodes[{id,title,scenes[]}]，每场为结构化字段{scene_number,location,time,interior_exterior,body}：scene_number由程序按章内顺序从1编号，模型只写地点、时间、内外景（仅“内景”/“外景”全称）和本场正文；body为不可变TXT引用，正文不再写场景标题、场次编号或其他小标题，对白可正常换行。不输出规划表、故事段数组或资产。资产由后续资产设定节点按名称定义并编译稳定ID，现有character_plan_id/scene_plan_id只能为null。
-- 按集制作（进行中）：剧本的“章”已改为“集”（script_adaptation.data.episodes、state.episode_reviews）。basic_info.episode_minutes（默认5）与episode_tolerance（默认0.2）为每集参考时长和上下浮动比例，随input.episode_plan提供给生成、修改和审核。时长不按字数换算：编剧模型为每场填写estimated_seconds（按对白语速、动作、反应、特写空镜和转场专业估算的成片秒数），程序按场累加出各集估时（current_episode_lengths）并与范围比较；界面在剧本页显示每场和每集估时，在剧集制作页显示本集剧本估时与分镜实际时长，超出范围时提示。规则要求每集有爽点、集尾尽量留钩子，估时越界才作为审核问题。原著分段source_analysis.chapters是另一概念，名称不变。
+- 按集制作（进行中）：剧本的“章”已改为“集”（script_adaptation.data.episodes、state.episode_reviews）。basic_info.episode_minutes（默认5）与episode_tolerance（默认0.2）为需要分集时的每集参考时长和上下浮动比例；用户或原剧本写明时长的以写明为准，不需要分集的全剧只有一集，用实际时长，不判偏短（episodeLength），分镜合计贴合剧本估时；两项设置随input.episode_plan提供给生成、修改和审核。时长不按字数换算：编剧模型为每场填写estimated_seconds（按对白语速、动作、反应、特写空镜和转场专业估算的成片秒数），程序按场累加出各集估时（current_episode_lengths）并与范围比较；界面在剧本页显示每场和每集估时，在剧集制作页显示本集剧本估时与分镜实际时长，超出范围时提示。规则要求每集有爽点、集尾尽量留钩子，估时越界才作为审核问题。原著分段source_analysis.chapters是另一概念，名称不变。
 - 上级修改后下级处理：顶层stale_steps记录已过期的“集×步骤”。保存时由drama_runtime/stale.js对比各集各步内容统一标记：剧本→资产设定→分镜→分片→提示词→视频逐级向下，资产文字从分镜起、参考素材（图片、音色样本）从分片起，视频变化使该集的分集导出（合成视频）过期；只标记已有内容的步骤，不删除内容。步骤执行完成或人工确认“内容仍然有效”时取消标记；上一步过期时下一步拒绝执行。主Agent通过drama-production-context读取过期清单，先向用户列出处理计划（不受影响/局部修改/整步重做），确认后用drama-clear-stale和drama-run-stage执行。
 - 资产设定与分镜按集执行：执行输入unit_id为剧本集ID。资产设定带集ID时只读该集剧本和全剧已有资产，已有资产（含已有造型）保持原定义，只新增缺少的；已有人物在本集换装时新增造型追加到该人物名下，并把本集用到的资产记入顶层episode_assets[{episode_id,asset_ids}]；不带集ID时仍按整剧重新设定。分镜始终按集生成：带集ID只做该集，不带时逐集各一个单元；每个镜头有程序维护的episode_id，保存时只替换该集镜头，全片sequence按集顺序连续。分镜优先使用本集记录的资产及这些人物的造型，没有记录时使用全剧资产。节点状态仍是整节点一份。
 - 分片、提示词、视频按集：分片编排按集独立凑段，分片不跨集；执行输入unit_id为集ID时只重排该集，其他集分片原样保留；人工保存分片只要求已有分片的集覆盖该集全部节拍。生成提示词以集为单元（unit_id为集ID或不传时逐集一个单元；传分片ID时仍只处理该片）：固定input含episode、clips（按名称表达的镜头、固定编号、文字描述、上一片结尾）、current_prompts、rules等，不含项目JSON；模型提交prompts[{clip_number,prompt}]，程序逐片按H3校验，未通过的连同原因退回，已通过的保留；已有有效提示词的分片默认不重写（regenerate或全部已有时写全部）；生成后直接完成，带review或revise执行时才走模型审核。视频生成的unit_id可为集ID。
@@ -23,6 +23,7 @@
 - 剧本改编使用complete单元：生成、独立审核和修改开始时，程序一次读取冻结原件全文，放入input.original_material；已有最新稿放入input.current_script（包括审核未通过稿，重新生成时也提供参考），指定章的相邻正文放入input.related_chapters。整稿修改只提交改动章（chapter_updates/additions/removals/order），程序按章号合并，未提及的章原样保留；scope.instruction按动作与范围给出。全文模式不暴露分页读取工具，不受原有16000字符分页和32000字符单轮读取预算限制；覆盖记录仅按实际提供的正文登记。全篇返回title/chapters各章全文，指定unit_id集只返回该章title/body全文，检查相邻衔接，不擅改其他章；超范围问题报告upstream_issue。input按长资料在前排列（original_material、current_script、related_chapters），其后为rules、user_requirements、review_feedback、scope（整稿/指定章序号、集目录与范围说明）和operation；资料齐备时工具只剩submit并以toolChoice required要求提交，重试只带最近一轮记录。无原著解析前置，不恢复独立故事分段步骤。其他节点保留各自按需读取策略。
 - `src/node_box/project/runtime/executor.js` 执行创建/导入/人工编辑等程序步骤，`src/main_agent/tools/project/fields.js`声明创建工具入参，创建工具与参数同属main_agent/tools/project，实际执行器仍归盒子，`ui/panel`保留共用项目弹框及原稿导入。Service创建/提交Task；Executor执行步骤；公共TaskManager负责状态、时间和任务数据库，不直接写Task表。一次业务操作一个Task，内部重试追加Step。
 - 模型上限：`src/settings/model-settings.js`的session/text选项声明官方`contextWindow`（输入加输出总窗口）与`maxOutputTokens`，`modelLimits`供调用方读取；主Agent登记取同一配置。文本盒子调用前按估算token预检输入（窗口减输出预留），超限报MODEL_INPUT_LIMIT不发请求；单轮输出超上限报MODEL_OUTPUT_LIMIT；剧本改编系统提示按输出上限换算正文字数上限。未声明上限的模型跳过检查。新增模型选项须同时填写两项上限。
+- 视频模型默认`doubao-seedance-2.5`（drama-server的`/v1/videos/seedance`）。该平台只收一个公网图片地址，不能使用本机参考图和音色，按用户决定，选用它时全部分片只发送文字，且前面的步骤不变：分片模式和已保存的H3提示词照旧，只在`video_render`发送前由`text_prompt.js`把参考编号换成名称，并补上素材库的外观与声线文字；实际发送内容存为actual_prompt_ref。
 - `src/shared/production/production_stages.js` 是浏览器/服务端共用的阶段目录与产物投影。各步骤由ProductionService按executor_registry选择文本、图片、视频或程序执行器；不得将展示数据冒充实际生成结果。
 - `src/node_box/`包含与十二阶段同名的十二个盒子及盒子专用共用目录`shared/`，`registry.js`装配节点接口。文本节点的`runtime/pipeline.js`维护单元、产物校验/保存/回读。程序节点`runtime/execute.js`维护实际业务；图片/视频节点各自的`runtime/executor.js`维护对应生成步骤；`runtime/confirm.js`、`runtime/manual.js`维护节点确认和专属人工操作。
 - `src/node_box/shared/production/{text,program}_executor.js`共用类型调度与文本审核/修订循环；图片、视频执行器由registry直接引用对应盒子。`unit_executor.js`仅共用Task/单元/检查点生命周期，`model_loop.js`只供文本执行器调用。`text_pipeline.js`只委派节点业务并共用候选保存状态；`timeline_renderer.js`、`media.js`、`audio_import.js`、`subtitles.js`提供通用媒体能力，不维护阶段产物。不得向共用执行器重新塞入节点业务分支。
@@ -42,6 +43,7 @@
 ## 规则与保存事实
 
 - 素材与人物定妆在实际所需图片齐全后直接通过，不设置审核或选图通过门槛；选图可独立操作；参考绑定优先已选图，未选的唯一候选直接选用，多候选未选或确实无图才提示处理。图片缺失/生成失败不能显示通过。
+- 四个AI文本节点（剧本改编、资产设定、分镜、视频提示词）未通过或待核对时，面板在原因下方提供“人工通过”（approve_review）：节点为rejected或draft、已有内容且不是“已作废”时可用（含人工编辑、任务失败或中途停止），点击后节点改为confirmed，原因写明已人工通过，剧本全部当前集记入episode_reviews；最近任务停在审核步骤时另取消本次范围的过期标记、检查点记为reviewed，不改产物、版本和任务历史中的审核结论。人工编辑保存后仍为待核对，不自动通过，由用户选择人工通过或重新审核；主Agent不提供此操作。
 - 所有步骤支持人工编辑。保存产物与审核通过独立；人工修改为待核对，保留意见、规则和历史。版本冲突、项目归属、活动Task、ID/引用及真实文件检查不能绕过。
 - 不恢复input_hash/output_hash或按hash拒绝保存、自动标记下游/图片过期；是否重做按实际变化和用户目标判断。
 - 六个制作AI盒子的skills仅保留<节点>-spec.md，按“生成规则”“审核规则”分节提供默认规则，不单独维护output-format.json。项目运行Schema是字段结构的唯一来源，model_projection.js自动派生节点可写结构；文本审核共用reviewContract。规则页面仅保留两组切换、整体编辑框和“保存规则”，不显示逐条确认清单、计数、版本或复杂说明。本地默认规则（<节点>-spec.md）启动即生效：短剧从未保存规则时，任务冻结与规则页均直接采用默认规则，无须保存。节点state.rules只含可选的book，不再有旧spec补充字段或旧补充规则保存接口。save_documents一次原子保存两组并立即生效，删除和排序随本次保存应用；清空不回填。剧本默认规则仅保留简明业务要求，不追加角色长段。已有任务继续用原冻结记录，辅助记忆整理保留原流程。
@@ -74,4 +76,5 @@
 - 盒子专用Agent循环、上下文、工具、产物契约、制作Service/执行器及后期辅助归`src/node_box/shared/`，它不是制作阶段。
 - 真正同时服务多方的阶段目录、执行摘要、规则文件定位、原稿处理、基础媒体能力保留`src/shared/`；主Agent和面板调用同一业务服务，不复制执行/保存逻辑。
 
-- 视频提示词由video_prompt/runtime/context.js固定参考与说话人编号，h3_prompt.js校验并编译官方结构；模型返回字段对象，程序保存有序引用。video_render发送前复核结构与当前引用，原样发送最终文本，不在结构外拼接记忆或补充意见。
+- 视频提示词由video_prompt/runtime/context.js固定参考与说话人编号，h3_prompt.js校验并编译官方结构；模型返回字段对象，程序保存有序引用。video_render发送前复核结构与当前引用，使用MiniMax H3时原样发送最终文本（Seedance的转换见上文），不在结构外拼接记忆或补充意见。
+- 视频提示词步骤可导出TXT（harness-http `GET /api/drama/production-prompts`，`unit_id`为集ID时只导出该集）：按集和分片顺序动态合并已保存的完整提示词原文，不截断、不另存副本；没有提示词的分片写明“尚未生成提示词”。导出的是保存的原文，不是发送给Seedance前转换的文字版。

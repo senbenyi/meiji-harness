@@ -109,13 +109,28 @@ export function videoPayload({ model, prompt, duration, aspectRatio, mode, input
   return body
 }
 
+const seedanceModel = 'doubao-seedance-2.5'
+
+// Seedance 平台的参考图只收一个公网 https 地址，这里只发送纯文字分片。
+export function seedancePayload({ model, prompt, duration, aspectRatio, mode, inputReference, lastFrame, referenceImages, referenceAudios }) {
+  if (model !== seedanceModel) throw Object.assign(new Error('llm-server 视频模型无效'), { status: 400 })
+  if (mode !== 'text' || [inputReference, lastFrame, referenceImages, referenceAudios].some(value => value !== undefined)) {
+    throw Object.assign(new Error('Seedance 2.5 目前只支持没有参考素材的文生视频'), { status: 400 })
+  }
+  if (typeof prompt !== 'string' || !prompt.trim()) throw Object.assign(new Error('需要非空提示词'), { status: 400 })
+  if (!Number.isInteger(duration) || duration < 1 || duration > 60) throw Object.assign(new Error('时长必须是 1 到 60 的整数秒'), { status: 400 })
+  if (!SUPPORTED_ASPECT_RATIOS.includes(aspectRatio)) throw Object.assign(new Error('文生视频画幅不受支持'), { status: 400 })
+  return { model, prompt, duration, ratio: aspectRatio, resolution: '720P' }
+}
+
 export function videoParameters(options) {
   const { baseUrl, taskId, apiKey } = options
+  const seedance = options.model === seedanceModel
   return {
-    url: new URL(`${gatewayBaseUrl(baseUrl)}/videos/generations`),
+    url: new URL(`${gatewayBaseUrl(baseUrl)}/videos/${seedance ? 'seedance' : 'generations'}`),
     apiKey: apiKey || 'ollama',
     headers: requestHeaders(taskId, apiKey),
-    body: videoPayload(options),
+    body: seedance ? seedancePayload(options) : videoPayload(options),
   }
 }
 

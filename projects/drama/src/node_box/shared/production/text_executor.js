@@ -48,19 +48,25 @@ export class TextProductionExecutor extends UnitProductionExecutor {
       ctx.signal.throwIfAborted()
       const savedProduct=await commitTextCandidate(this.projects,id,stage,unit,turn.output,{signal:ctx.signal,checkpoint:{task_id:ctx.task.id,unit_id:unit.id,unit_ref:unitRef,candidate_ref,state:'saved'}})
       this.service.notify(ctx.task)
-      return {result:{candidate_ref,saved:true,product_revision:projectNodeStates(savedProduct||await this.projects.documents.read(id))[stage].product_revision,unit_id:unit.id,trace:turn.trace},nextSteps:[stageStep('review',{...metadata,phase:uid('phase'),candidate_ref},ctx.step.round)]}
+      const saved=savedProduct||await this.projects.documents.read(id),result={candidate_ref,saved:true,product_revision:projectNodeStates(saved)[stage].product_revision,unit_id:unit.id,trace:turn.trace}
+      if(saved.basic_info.review_enabled!==false)return {result,nextSteps:[stageStep('review',{...metadata,phase:uid('phase'),candidate_ref},ctx.step.round)]}
+      // 用户关闭了AI审核：保存后直接按通过处理（同样记录已审核状态并推进下一单元）。
+      return this.acceptReviewed(ctx,{unit,unitRef,candidateRef:candidate_ref,manifest,manifestRef,trace:turn.trace,review:{status:'passed',issues:[],suggestions:[],skipped:true},extra:{candidate_ref,product_revision:result.product_revision}})
     }
     const review=turn.output
-    if(review.status==='passed'){
-      if(hooks.afterReview)({unit,unitRef}=await hooks.afterReview.call(this,ctx,unit,unitRef))
-      await this.projects.documents.mutate(id,p=>{ctx.signal.throwIfAborted();projectNodeStates(p)[stage].checkpoint={task_id:ctx.task.id,unit_id:unit.id,unit_ref:unitRef,candidate_ref:candidateRef,state:'reviewed',product_revision:projectNodeStates(p)[stage].product_revision};return p})
-      const accepted_ref=candidateRef,result={review,reviewed_candidate_ref:candidateRef,accepted_ref,unit_ref:unitRef,unit_id:unit.id,trace:turn.trace,saved:true}
-      const advance=await this.advance(ctx,manifest,manifestRef,{unit_id:unit.id,unit_ref:unitRef,accepted_ref})
-      return {result,nextSteps:advance}
-    }
-    let repeated=false;const currentText=(await this.projects.documents.readArtifact(id,candidateRef)).toString();for(const row of ctx.previousResults)if(row.result?.unit_id===unit.id&&row.result?.review&&JSON.stringify(row.result.review.issues.map(i=>[i.location,i.evidence]).sort())===JSON.stringify(review.issues.map(i=>[i.location,i.evidence]).sort())&&row.result.candidate_ref&&(await this.projects.documents.readArtifact(id,row.result.candidate_ref)).toString()===currentText)repeated=true
+    if(review.status==='passed')return this.acceptReviewed(ctx,{unit,unitRef,candidateRef,manifest,manifestRef,trace:turn.trace,review})
+    let repeated=false
+const currentText=(await this.projects.documents.readArtifact(id,candidateRef)).toString();for(const row of ctx.previousResults)if(row.result?.unit_id===unit.id&&row.result?.review&&JSON.stringify(row.result.review.issues.map(i=>[i.location,i.evidence]).sort())===JSON.stringify(review.issues.map(i=>[i.location,i.evidence]).sort())&&row.result.candidate_ref&&(await this.projects.documents.readArtifact(id,row.result.candidate_ref)).toString()===currentText)repeated=true
     if(review.status!=='content_issue'||ctx.step.round>=turn.budget.max_revisions||repeated)return {status:'rejected',reason:[...(repeated?['同一候选及阻断问题重复，已停止无进展修订']:ctx.step.round>=turn.budget.max_revisions?['已达到本任务修订预算，候选已保留']:[]),...review.issues.map(i=>`${i.location}：${i.reason}`)].join('\n'),result:{review,reviewed_candidate_ref:candidateRef,candidate_ref:candidateRef,unit_id:unit.id,trace:turn.trace,saved:true}}
     return {result:{review,reviewed_candidate_ref:candidateRef,candidate_ref:candidateRef,unit_id:unit.id,trace:turn.trace},nextSteps:[stageStep('revise',{...metadata,phase:uid('phase'),candidate_ref:candidateRef},ctx.step.round+1)]}
+  }
+  /** 审核通过（或已关闭审核）后：执行节点收尾钩子、记录已审核检查点并推进下一单元。 */
+  async acceptReviewed(ctx,{unit,unitRef,candidateRef,manifest,manifestRef,trace,review,extra={}}){
+    const stage=ctx.task.node_type,id=ctx.task.metadata.project_id,hooks=nodeBoxes[stage].pipeline
+    if(hooks.afterReview)({unit,unitRef}=await hooks.afterReview.call(this,ctx,unit,unitRef))
+    await this.projects.documents.mutate(id,p=>{ctx.signal.throwIfAborted();projectNodeStates(p)[stage].checkpoint={task_id:ctx.task.id,unit_id:unit.id,unit_ref:unitRef,candidate_ref:candidateRef,state:'reviewed',product_revision:projectNodeStates(p)[stage].product_revision};return p})
+    const accepted_ref=candidateRef,result={...extra,review,reviewed_candidate_ref:candidateRef,accepted_ref,unit_ref:unitRef,unit_id:unit.id,trace,saved:true}
+    return {result,nextSteps:await this.advance(ctx,manifest,manifestRef,{unit_id:unit.id,unit_ref:unitRef,accepted_ref})}
   }
   requiresConfirmation(ctx,project){return nodeBoxes[ctx.task.node_type].pipeline.requiresConfirmation?.(project)===true}
   async afterUnits(ctx,manifest,manifestRef,done){const hooks=nodeBoxes[ctx.task.node_type].pipeline;return hooks.afterUnits?hooks.afterUnits.call(this,ctx,manifest,manifestRef,done):[stageStep('finish',{manifest_ref:manifestRef})]}

@@ -39,7 +39,7 @@ export function unitMaterials(project,unit,model){
 export class ImageProductionExecutor extends UnitProductionExecutor {
   constructor(service){super(service,['asset_preparation'])}
   async createUnits(_ctx,project,input){
-    if(project.node_states.shot_design.status!=='confirmed')throw new TypeError('请先完成文字分镜；人工修改后需通过“审核分镜”')
+    if(project.node_states.shot_design.status!=='confirmed')throw new TypeError('请先完成文字分镜；人工修改后请点“人工通过”，或通过“审核分镜”')
     // character_id：该人物的基础图和全部造型；target_id：单个素材；都没有：镜头用到的全部素材。
     const own=input.character_id?project.asset_library.character_looks.filter(look=>look.character_id===input.character_id).map(look=>findAsset(project,look.id)):[]
     // 只有一套造型时不出基础图，直接出造型图。

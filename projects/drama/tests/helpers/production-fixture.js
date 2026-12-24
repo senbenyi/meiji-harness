@@ -30,7 +30,7 @@ export async function fixture(t,{script='第一集 营帐\n张飞走进营帐。
      const message=await (author||defaultAuthor)(body,{projects,production,calls});return res.end(JSON.stringify({choices:[{finish_reason:'tool_calls',message}]}))
    }
    if(req.url==='/images/generations')return res.end(JSON.stringify({data:[{b64_json:png.toString('base64')}]}))
-   if(req.url==='/videos/generations')return res.end(JSON.stringify({status:'succeeded',task_id:'remote_'+randomUUID(),url:origin+'/video.mp4'}))
+   if(['/videos/generations','/videos/seedance'].includes(req.url))return res.end(JSON.stringify({status:'succeeded',task_id:'remote_'+randomUUID(),url:origin+'/video.mp4'}))
    res.writeHead(404);res.end('{}')
  }catch(error){res.writeHead(500);res.end(JSON.stringify({error:{message:error.stack}}))}})
  await new Promise(r=>server.listen(0,'127.0.0.1',r));origin=`http://127.0.0.1:${server.address().port}`
@@ -74,7 +74,7 @@ export async function defaultAuthor(body,{projects,calls}){
   output={assets:{characters:[],clothing:[{name:'战袍',description:'深色战袍',group:''}],props:[],scenes:[],character_looks:[{name:'张飞战袍定妆',description:'张飞穿深色战袍',character:character.name,props:[],costume:'深色战袍'}]},shots:[{scene:scene.name,area:'',background:'',lighting:'',camera_side:'',extras:'',characters:[{name:character.name,look:'张飞战袍定妆',presence:'on_screen',position:'',facing:'',opening_state:'帐中站立',ending_state:''}],props:[],beats:[{duration_seconds:4,action:'张飞直视对方',shot_size:'',camera:'固定中景',camera_movement:'',composition:'',scene_changes:'',effects:'',dialogues:[{speaker:character.name,text:'来战！',delivery:{emotion:'愤怒',volume:'高',pace:'短促',breath:'有力'}}],soundscape:'营帐内轻微风声',music:''}]}]}
  }
  if(stage==='shot_design')output.shots.push(structuredClone(output.shots[0]))
- if(stage==='video_prompt')output=catalog.input?{prompts:catalog.input.clips.map(clip=>({clip_number:clip.clip_number,prompt:mockClipPrompt(clip)}))}:{prompt:mockPrompt(promptContext(p,p.clip_arrangement.clips.find(c=>c.id===unit.clip_id)))}
+ if(stage==='video_prompt')output=catalog.input?{prompts:catalog.input.clips.map(clip=>({clip_number:clip.clip_number,prompt:mockClipDraft(clip)}))}:{prompt:mockPrompt(promptContext(p,p.clip_arrangement.clips.find(c=>c.id===unit.clip_id)))}
  return reply([call('submit_candidate',{output})])
 }
 
@@ -84,6 +84,9 @@ export function mockPrompt(unit){
  if(unit.mode!=='reference')return {integrated_multimodal_description:body,...sound}
  return {subject_definitions:[...m.subjects.map(subject=>`${subject.label} is the visual subject shown in ${subject.pictures.join(' and ')}.`),...m.audio.map(audio=>`${audio.label} provides the voice for ${audio.subject||'the warrior'} ${audio.speaker}.`)].join('\n'),summary:`[reference generation${m.audio.length?' + audio reference':''}] A warrior challenges his opponent.`,retention_analysis:[...m.subjects.map(subject=>`${subject.label} (appears in [Shot 1]): fully_preserved - appearance and setting.`),...m.audio.map(audio=>`${audio.label}: reference - vocal identity.`)].join('\n'),detailed_description:body,...sound}
 }
+
+/** 模型只写画面：按beat_plan一个节拍写一句。 */
+export function mockClipDraft(clip){return {beats:clip.beat_plan.map(row=>`${clip.mode==='reference'&&clip.subjects[0]?clip.subjects[0].label+' ':''}A warrior stands in the tent. ${row.action}`)}}
 
 /** 按整集固定输入中的一个分片写出符合H3结构的提示词。 */
 export function mockClipPrompt(clip){

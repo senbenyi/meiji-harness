@@ -22,6 +22,7 @@ export class ProjectDocumentExecutor {
   else if(command.kind==='import_script')next=await this.projects.documents.replaceSource(m.project_id,command.value,{original_name:command.originalName,expectedRevision:command.expected_revision??project.node_states.project.product_revision})
   else if(command.kind==='artifact_text')next=await this.projects.documents.editText(m.project_id,command.stage,command.ref,command.value,{expectedRevision:command.expected_revision})
   else if(command.kind==='basic_info')next=await this.projects.documents.saveBasicInfo(m.project_id,command.value,{expectedRevision:command.expected_revision,source:command.source})
+  else if(command.kind==='review_setting')next=await this.projects.documents.saveReviewSetting(m.project_id,command.enabled)
   else if(command.kind==='node_opinion')next=await this.projects.documents.saveOpinion(m.project_id,command.node_type,command.value,{previous:command.previousValue})
   else if(this.projects.production){const outcome=await this.projects.production.manual(ctx,command);next=outcome.next;operation_result=outcome.result||null}
   else throw new TypeError('不支持的编辑操作')

@@ -65,3 +65,15 @@ test('分片或分镜变化后清理失效的下游：未变分片的提示词�
  await f.run('clip_arrangement');const after=await f.project(),ids=new Set(after.clip_arrangement.clips.map(row=>row.id))
  assert.ok(after.video_prompt.items.every(row=>ids.has(row.clip_id)));for(const clip of clips)if(ids.has(clip.id))assert.ok(after.video_prompt.items.some(row=>row.clip_id===clip.id))
 })
+
+test('分片带衔接方式：本集首片开场，同镜头延续，同场景切镜带人物结束状态，换场景，跨集重新开场',()=>{
+ const ch=(state)=>[{character_id:'c1',presence:'on_screen',ending_state:state}]
+ const shots=[{...shot('a','s1',[10,10]),characters:ch('站在门口')},{...shot('b','s1',[8]),characters:[]},{...shot('c','s2',[8]),characters:[]},{...shot('d','s2',[8],[],'e2'),characters:[]}]
+ shots[0].beats[0].action='推门而入'
+ const project={script_adaptation,shot_design:{shots},clip_arrangement:{clips:[]},asset_library:{characters:[{id:'c1',name:'张飞'}],scenes:[{id:'s2',name:'后院'}]}}
+ const clips=arrangeClips(project)
+ assert.deepEqual(clips.map(clip=>clip.transition.type),['start','continue','cut','scene_change','start'])
+ assert.match(clips[1].transition.description,/上一片结尾：推门而入/)
+ assert.match(clips[2].transition.description,/张飞：站在门口/)
+ assert.match(clips[3].transition.description,/“后院”/)
+})
