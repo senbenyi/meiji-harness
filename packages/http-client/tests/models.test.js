@@ -74,10 +74,10 @@ for (const mode of ['text', 'first_frame', 'reference']) {
         assert.equal(body.ratio, mode === 'first_frame' ? 'adaptive' : '16:9');
         if (mode === 'reference') assert.deepEqual(body.images, [image]);
         if (mode === 'first_frame') assert.equal(body.first_frame, image);
-        return json({ status: 'succeeded', task_id: 'remote-42', url: 'https://cdn.example/video.mp4' });
+        return json({ status: 'succeeded', task_id: 'remote-42', url: mode === 'text' ? '/v1/videos/files/out.mp4' : 'https://cdn.example/video.mp4' });
       },
     };
-    assert.deepEqual(await modelClient.generateVideo(options), { taskId: 'remote-42', url: 'https://cdn.example/video.mp4' });
+    assert.deepEqual(await modelClient.generateVideo(options), { taskId: 'remote-42', url: mode === 'text' ? 'http://models.example/v1/videos/files/out.mp4' : 'https://cdn.example/video.mp4' });
     assert.equal(calls, 1);
   });
 }

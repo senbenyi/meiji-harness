@@ -20,7 +20,7 @@ export const modelOptions = {
   // grok-image 由 drama-server 调用本机 Grok Build 的 cursor-agent 内置生图工具，支持参考图与五种画幅。
   image: [{ value: 'gpt-image', label: 'GPT Image' }, { value: 'grok-image', label: 'Grok Image（本地）' }, { value: 'krea2 turbo V2.5', label: 'Krea2 Turbo V2.5' }],
   // Seedance 平台只收公网图片地址且最多一张，无法使用本机参考图和音色；选用时视频生成只发送文字，见 videoUsesReferences。
-  video: [{ value: 'doubao-seedance-2.5', label: 'Seedance 2.5（不使用参考图和音色）' }, { value: 'MiniMax-H3', label: 'MiniMax H3' }],
+  video: [{ value: 'doubao-seedance-2.5', label: 'Seedance 2.5（不使用参考图和音色）' }, { value: 'MiniMax-H3', label: 'MiniMax H3（Cloud GPU）' }],
 }
 export const settingsSpec = {
   language: { field: 'output_language', default: 'zh-CN', options: [{ value: 'zh-CN', label: '简体中文' }, { value: 'en', label: 'English' }] },
