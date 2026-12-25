@@ -491,6 +491,13 @@ header,main,[role=status]{padding:16px}header{display:flex;align-items:center;ju
 .production-workspace .production-image-slot img{width:150px;height:170px}
 .production-workspace .production-image-slot .production-image-import{width:150px;height:170px}
 .production-workspace .production-image-slot .production-image-caption{margin:0;min-height:2.8em}
+.production-workspace .production-generate-dialog{width:min(760px,94vw)}
+.production-workspace .production-generate-pair{display:flex;gap:16px;flex-wrap:wrap;margin:12px 0}
+.production-workspace .production-generate-figure{margin:0;flex:1 1 220px;display:flex;flex-direction:column;gap:8px}
+.production-workspace .production-generate-figure img,.production-workspace .production-generate-empty{width:100%;max-width:260px;height:220px;object-fit:contain;background:#090a0c;border-radius:8px}
+.production-workspace .production-generate-empty{display:grid;place-items:center;border:1px dashed #343a44;padding:12px;box-sizing:border-box}
+.production-workspace .production-generate-block{margin:12px 0}
+.production-workspace .production-generate-materials,.production-workspace .production-generate-rules{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0;padding:10px;border:1px solid #343a44;border-radius:8px;background:#101114}
 .production-workspace .production-slot-actions{display:flex;gap:4px;flex-wrap:nowrap}
 .production-workspace .production-slot-button{min-height:0;padding:3px 8px;font-size:12px;border-radius:6px}
 .production-workspace .production-import-source{max-width:360px}

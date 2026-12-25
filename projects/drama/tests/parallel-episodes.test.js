@@ -31,10 +31,10 @@ async function twoEpisodes(t){
   return {...f,one,two,start,video,sent,pause,hold,status}
 }
 
-test('第1集生成视频时，第2集的资产、分镜、参考图、分片和提示词都能做完，视频可排队；第1集不受影响',async t=>{
+test('第1集生成视频时，第2集的分镜、参考图、分片和提示词都能做完，视频可排队；第1集不受影响',async t=>{
   const f=await twoEpisodes(t),first=await f.start('video_render',{unit_id:f.one});await f.video.entered
   const before=await f.project()
-  for(const stage of ['asset_design','shot_design'])await f.run(stage,{unit_id:f.two})
+  await f.run('shot_design',{unit_id:f.two})
   await f.run('asset_preparation');for(const stage of ['clip_arrangement','video_prompt'])await f.run(stage,{unit_id:f.two})
   assert.equal(f.status(first.group_id),'running')
   const second=await f.start('video_render',{unit_id:f.two});assert.equal(second.status,'queued')

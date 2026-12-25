@@ -25,13 +25,13 @@ const panelStages=Object.freeze([
  ['video_delivery','delivery','分集导出'],
 ].map(([key,id,title])=>({...projectStages.find(stage=>stage.id===id),key,title})))
 
-// 左侧一级分类：剧集制作下按集展示各步骤，其余两项显示全剧内容。
+// 左侧一级分类：剧本改编、资产设定显示全剧内容，剧集制作下按集展示各步骤。
 // 资产设定分类同时承载资产设定（文字）与参考图（asset_preparation）两个节点：同一资产一张卡片，定义与图片放在一起。
-const navGroups=Object.freeze([{id:'script_adaptation',title:'剧本改编'},{id:'episodes',title:'剧集制作'},{id:'asset_design',title:'资产设定'}])
+const navGroups=Object.freeze([{id:'script_adaptation',title:'剧本改编'},{id:'asset_design',title:'资产设定'},{id:'episodes',title:'剧集制作'}])
 const groupMembers={asset_design:['asset_design','asset_preparation']}
-const episodeSteps=Object.freeze([['asset_design','资产提取'],['shot_design','分镜'],['clip_arrangement','分片编排'],['video_prompt','视频提示词'],['video_render','视频生成'],['delivery','分集导出']])
+const episodeSteps=Object.freeze([['shot_design','分镜'],['clip_arrangement','分片编排'],['video_prompt','视频提示词'],['video_render','视频生成'],['delivery','分集导出']])
 // 这些步骤可以只对一集执行。
-const episodeUnitStages=['asset_design','shot_design','clip_arrangement','video_prompt','video_render']
+const episodeUnitStages=['shot_design','clip_arrangement','video_prompt','video_render']
 const labels={empty:'未开始',partial:'未完成',draft:'待核对',confirmed:'已完成',rejected:'未通过'}
 // 状态仅用于展示：有候选不等于完成，真实活动任务优先于历史终态。
 function workflowStatus(node,stage,active,execution){
@@ -124,7 +124,7 @@ export function createProjectDocumentView(root,{project:initial,executionStates:
  }
  // 渲染过程会规范化界面状态，签名在渲染完成后记录。
  function paint(){if(!alive||recordView)return;usedVideos=new Set();render();for(const src of [...videos.keys()])if(!usedVideos.has(src))videos.delete(src);painted=signature()}
- function render(){const error=errors.get(state.documentStage)?.message||'';mediaControls?.dispose();sourceControlsDispose?.();sourceControlsDispose=null;root.replaceChildren();root.classList.add('project-production','production-workspace')
+ function render(){const error=errors.get(state.documentStage)?.message||'';mediaControls?.dispose({keepGenerate:true});sourceControlsDispose?.();sourceControlsDispose=null;root.replaceChildren();root.classList.add('project-production','production-workspace')
   // 图片、视频和导出执行时仍可编辑和切换设置；其余任务执行时需等待。
   const blocked=actives.some(row=>!isMediaTask(row.task))||active&&!actives.length
   const statuses=new Map(projectStages.map(stage=>[stage.id,workflowStatus(projectNodeStates(project)[stage.id],stage.id,actives.find(row=>row.task?.node_type===stage.id)||active,executionStates[stage.id])])),completed=panelStages.filter(stage=>statuses.get(stage.id).tone==='complete').length
@@ -167,10 +167,9 @@ export function createProjectDocumentView(root,{project:initial,executionStates:
   title.append(element('h3',scoped&&episode?`第${episodeNumber}集 · ${stepTitle}`:stepTitle),element('span',statuses.get(stage.id).label,'node-data-tag'));section.append(title)
   // 上级修改后本步已过期：提示重做，或由人确认内容仍然有效。
   {const stale=project.stale_steps.find(row=>row.stage===stage.id&&(row.episode_id===null||scoped&&episode&&row.episode_id===episode.id));if(stale){const notice=element('div','','production-stale');notice.append(element('p',`${stale.reason}，这一步的内容已过期。请重新生成或按意见修改；确认不受影响时可以保留。`),button('内容仍然有效',async()=>{await commit({kind:'clear_stale',stage:stage.id,episode_id:stale.episode_id});paint()}));section.append(notice)}}
-  // 本集范围：镜头、分片和资产的ID集合，用于只展示这一集的内容。
+  // 本集范围：镜头和分片的ID集合，用于只展示这一集的内容。
   const unitInput=scoped&&episode&&episodeUnitStages.includes(stage.id)?{unit_id:episode.id}:undefined
   const episodeShots=episode?project.shot_design.shots.filter(shot=>shot.episode_id===episode.id):[],episodeShotIds=new Set(episodeShots.map(shot=>shot.id)),episodeClipIds=new Set(episode?project.clip_arrangement.clips.filter(clip=>episodeShotIds.has(clip.sources[0]?.shot_id)).map(clip=>clip.id):[])
-  const episodeAssetIds=scoped&&episode&&stage.id==='asset_design'?new Set(project.episode_assets.find(row=>row.episode_id===episode.id)?.asset_ids||[]):null
   const ui=element('div','','node-ui'),toolbar=element('div','','node-ui-buttons'),records=element('nav','','node-ui-records'),actions=element('div','','node-ui-execution')
   records.append(button('任务历史',request?()=>showHistory(stage):undefined))
   if(['ai','image','video'].includes(stage.kind))records.append(button('规则管理',()=>showRules(stage)))
@@ -180,13 +179,15 @@ export function createProjectDocumentView(root,{project:initial,executionStates:
    const info=element('div','','production-project-info'),summary=element('p',`${project.basic_info.creation_mode} · ${project.basic_info.aspect_ratio} · ${({ 'zh-CN':'简体中文','zh-TW':'繁体中文','en':'英语','ja':'日语'})[project.basic_info.output_language]||project.basic_info.output_language}`,'production-project-meta');info.append(summary,button('编辑短剧信息',editProjectInfo));section.append(info)
    const imports=element('div','','production-source-import');sourceControlsDispose=scriptImport(imports,{...scriptLibrary,maxScriptBytes:24*1024*1024,importScript:async(value,originalName)=>{await commit({kind:'import_script',value,originalName,expected_revision:node.product_revision});if(alive)paint()}});imports.querySelector('.workflow-generation-row').append(...records.childNodes);actions.append(imports)
   }
-  if(stage.id!=='project'){if(stage.id!=='delivery')actions.prepend(button(stage.kind==='image'?'生成缺少的素材':stage.kind==='video'?'生成缺少的分片':stage.kind==='ai'?'生成/重新生成':'执行本步骤',()=>unitInput?run(stage.id,unitInput):run(stage.id),'production-primary'));if(stage.id==='video_prompt'){actions.append(button(scoped&&episode?'重新生成本集全部提示词':'重新生成全部提示词',()=>run(stage.id,{...unitInput,regenerate:true})),button('审核提示词',()=>run(stage.id,{...unitInput,review:true})))};if(!['asset_preparation','script_adaptation','asset_design','shot_design','clip_arrangement','delivery'].includes(stage.id))actions.append(button('人工检查确认',()=>commit({kind:'confirm_stage',stage:stage.id,expected_revision:node.product_revision}).then(paint).catch(cause=>{setError(cause,stage.id);paint()})));if(stage.kind==='ai'&&node.product_revision>0)actions.append(button('按意见修改现有产物',()=>run(stage.id,{...unitInput,revise:true})));if(stage.id==='shot_design'&&project.shot_design.shots.length)actions.append(button('审核分镜',()=>run(stage.id,{...unitInput,review:true})));if(executionStates[stage.id]&&['failed','cancelled','rejected'].includes(executionStates[stage.id].status))actions.append(button('从检查点继续',()=>resume(stage.id).catch(cause=>{setError(cause,stage.id);paint()})))}
+  if(stage.id!=='project'){if(stage.id!=='delivery')actions.prepend(button(stage.kind==='image'?'生成缺少的素材':stage.kind==='video'?'生成缺少的分片':stage.kind==='ai'?'生成/重新生成':'执行本步骤',()=>unitInput?run(stage.id,unitInput):run(stage.id),'production-primary'));if(stage.id==='asset_design')for(const [kind,label] of [['characters','人物'],['clothing','群像'],['props','道具'],['scenes','场景']])actions.append(button(`提取${label}`,()=>run(stage.id,{asset_kind:kind})));if(stage.id==='video_prompt'){actions.append(button(scoped&&episode?'重新生成本集全部提示词':'重新生成全部提示词',()=>run(stage.id,{...unitInput,regenerate:true})),button('审核提示词',()=>run(stage.id,{...unitInput,review:true})))};if(!['asset_preparation','script_adaptation','asset_design','shot_design','clip_arrangement','delivery'].includes(stage.id))actions.append(button('人工检查确认',()=>commit({kind:'confirm_stage',stage:stage.id,expected_revision:node.product_revision}).then(paint).catch(cause=>{setError(cause,stage.id);paint()})));if(stage.kind==='ai'&&node.product_revision>0)actions.append(button('按意见修改现有产物',()=>run(stage.id,{...unitInput,revise:true})));if(stage.id==='shot_design'&&project.shot_design.shots.length)actions.append(button('审核分镜',()=>run(stage.id,{...unitInput,review:true})));if(executionStates[stage.id]&&['failed','cancelled','rejected'].includes(executionStates[stage.id].status))actions.append(button('从检查点继续',()=>resume(stage.id).catch(cause=>{setError(cause,stage.id);paint()})))}
   // 多个任务可能同时执行：“停止当前任务”只停本步骤或正在执行的文本任务，其余任务各有写明名称和集数的按钮。
   const stopTask=row=>async()=>{await request(`production-tasks/${encodeURIComponent(row.group.id)}/cancel`,{method:'POST',headers:{'X-Drama-Request':'1'}});await reload()},isImage=row=>row.task?.node_type==='asset_preparation'
   const current=actives.find(row=>ownTask(stage.id,row))||actives.find(row=>!isMediaTask(row.task))
   if(current?.group?.id&&current.task?.metadata.production)actions.append(button('停止当前任务',stopTask(current)))
   const taskEpisodes=row=>{const ids=row.task.metadata.episode_ids;return ids?`（第${ids.map(id=>scriptEpisodes.findIndex(item=>item.id===id)+1).join('、')}集）`:''}
   for(const row of actives)if(row!==current&&row.group?.id&&row.task?.metadata?.production&&!(merged&&isImage(row)))actions.append(button(`${row.task.task_status==='queued'?'取消排队':'停止'}：${projectStages.find(item=>item.id===row.task.node_type)?.title||row.task.node_type}${taskEpisodes(row)}`,stopTask(row)))
+  if(merged){const image=actives.find(isImage);if(image?.group?.id&&image.task.metadata?.production)actions.append(button(image.task.task_status==='queued'?'取消生图排队':'停止生图任务',stopTask(image)))}
+  if(merged){records.append(button('生图规则',()=>showRules(panelStages.find(row=>row.id==='asset_preparation'))),button('生图任务历史',request?()=>showHistory(panelStages.find(row=>row.id==='asset_preparation')):undefined))}
   if(stage.id!=='project'){toolbar.append(records);ui.append(toolbar)}
   const opinion=element('input','','node-ui-opinion');opinion.placeholder=stage.id==='script_adaptation'?'改编要求，例如视频时长、风格、必须保留的情节':'本次执行意见';opinion.setAttribute('aria-label',`${stage.title}本次执行意见`);state.documentOpinions||={};opinion.value=state.documentOpinions[stage.id]??node.opinion;opinion.oninput=()=>{state.documentOpinions[stage.id]=opinion.value}
   opinion.onblur=async()=>{if(!save||opinion.value===node.opinion||busy)return;try{opinionPending=commit({kind:'node_opinion',node_type:stage.id,value:opinion.value,previousValue:node.opinion});await opinionPending;paint()}catch(cause){setError(cause,stage.id);paint()}}
@@ -197,19 +198,9 @@ export function createProjectDocumentView(root,{project:initial,executionStates:
   notice.hidden=!running&&!notice.textContent;section.append(notice)
   // 未通过或待核对（含人工编辑、任务失败或停止）且已有内容时，可由人认可当前内容；“已作废”只能重新生成。
   if(stage.kind==='ai'&&['rejected','draft'].includes(node.status)&&hasTextProduct(project,stage.id)&&!node.reason.startsWith('已作废')&&!blocked){const row=element('div','','production-review-approval');row.append(button('人工通过',()=>commit({kind:'approve_review',stage:stage.id,expected_revision:node.product_revision}).then(paint).catch(cause=>{setError(cause,stage.id);paint()})),element('span','认可当前内容时可直接通过，状态改为已完成，可继续后面的步骤。','meta'));section.append(row)}
-  // 合并视图：参考图节点的操作行（批量生成缺少的参考图、规则、任务历史）；单个资产仍在卡片里单独生成。
-  if(merged){
-   const refStage=panelStages.find(row=>row.id==='asset_preparation'),refStatus=statuses.get(refStage.id),refNode=projectNodeStates(project)[refStage.id],refError=errors.get(refStage.id)?.message||'',refRow=element('div','','node-ui production-reference-ops'),refHead=element('div','','section-head'),refButtons=element('div','','node-ui-buttons')
-   refRow.dataset.stage=refStage.id;refHead.append(element('h4','参考图'),element('span',refStatus.label,'node-data-tag'))
-   refButtons.append(button('生成缺少的参考图',()=>run(refStage.id),'production-primary'),button('参考图规则管理',()=>showRules(refStage)),button('参考图任务历史',request?()=>showHistory(refStage):undefined))
-   if(executionStates[refStage.id]&&['failed','cancelled','rejected'].includes(executionStates[refStage.id].status))refButtons.append(button('参考图从检查点继续',()=>resume(refStage.id).catch(cause=>{setError(cause,refStage.id);paint()})))
-   {const image=actives.find(isImage);if(image?.group?.id&&image!==current&&image.task.metadata?.production)refButtons.append(button('停止参考图任务',stopTask(image)))}
-   const refReason=refStatus.running?'':refError||(refStatus.tone==='error'&&executionStates[refStage.id]?.reason)||(refNode.reason==='任务已受理'?'':refNode.reason),refNotice=element('p',refReason,`${refError||refStatus.tone==='error'?'error':'meta'} node-ui-failure`);refNotice.setAttribute('role','status');refNotice.hidden=!refReason
-   refRow.append(refHead,element('p','本步骤可选：每个人物、造型和素材也可在卡片里单独点“AI生成”。没有图片的镜头按文生视频生成。','meta production-asset-optional'),refButtons,refNotice);section.append(refRow)
-  }
+  if(merged)section.append(element('p','图片可选：参考图只能导入。点卡片上的“AI生成”打开生图弹窗，核对参考图、原始资料和生图规则后再出图。没有图片的镜头按文生视频生成。','meta production-asset-optional'))
   const collectionTitles={chapters:'原稿分段',episodes:'集',characters:'人物',clothing:'服装',props:'道具',scenes:'场景',character_looks:'人物造型'}
   let rows=stage.id==='script_adaptation'?[]:Array.isArray(product)?product:Object.entries(product).filter(([key,value])=>Array.isArray(value)).flatMap(([key,value])=>value.length&&value.every(row=>typeof row==='string')?[{title:collectionTitles[key]||key,content:value,_collection:key,_textList:true}]:value.map(row=>({...row,_collection:key})))
-  if(episodeAssetIds)rows=rows.filter(row=>episodeAssetIds.has(row.id))
   if(scoped&&episode&&stage.id==='video_prompt')rows=rows.filter(row=>episodeClipIds.has(row.clip_id))
   // 导出已保存的完整提示词；只有一集时“本集”与“全部”相同，不重复显示。
   if(stage.id==='video_prompt'&&project.video_prompt.items.length){
@@ -233,7 +224,7 @@ export function createProjectDocumentView(root,{project:initial,executionStates:
    if(!kinds.some(([key])=>key===state.assetDesignKind))state.assetDesignKind='characters'
    const choose=key=>{state.assetDesignKind=key;paint();root.querySelector('.production-asset-tabs [aria-selected=true]')?.focus()}
    kinds.forEach(([key,label],index)=>{
-    const selected=key===state.assetDesignKind,tab=button(`${label}（${product[key].filter(row=>(!episodeAssetIds||episodeAssetIds.has(row.id))&&(key!=='clothing'||!personal(row))).length}）`,()=>choose(key))
+    const selected=key===state.assetDesignKind,tab=button(`${label}（${product[key].filter(row=>key!=='clothing'||!personal(row)).length}）`,()=>choose(key))
     tab.dataset.assetKind=key;tab.setAttribute('role','tab');tab.setAttribute('aria-selected',String(selected));tab.tabIndex=selected?0:-1
     tab.onkeydown=event=>{const move={ArrowRight:1,ArrowLeft:-1}[event.key],target=move?(index+move+kinds.length)%kinds.length:event.key==='Home'?0:event.key==='End'?kinds.length-1:null;if(target===null)return;event.preventDefault();choose(kinds[target][0])}
     tabs.append(tab)
@@ -246,7 +237,7 @@ export function createProjectDocumentView(root,{project:initial,executionStates:
    }else rows=rows.filter(row=>row._collection===state.assetDesignKind&&(row._collection!=='clothing'||!personal(row)))
    // 服装按group（所属人物或群像人群）分组展示，未填写的归为通用服装。
    if(state.assetDesignKind==='clothing'){const order=[...new Set(rows.map(row=>row.group_key||''))];rows=order.flatMap(group=>[{_heading:group||'通用服装'},...rows.filter(row=>(row.group_key||'')===group)])}
-   if(!rows.length)section.append(element('p',episodeAssetIds?(episodeAssetIds.size?`本集没有用到${kinds.find(([key])=>key===state.assetDesignKind)[1]}。`:'本集尚未提取资产。点击“生成/重新生成”从本集剧本提取：全剧已有的资产直接沿用，缺少的才新增。'):`暂无${kinds.find(([key])=>key===state.assetDesignKind)[1]}设定；可生成资产设定或人工编辑产物。`,'production-empty'))
+   if(!rows.length)section.append(element('p',`暂无${kinds.find(([key])=>key===state.assetDesignKind)[1]}设定；可生成资产设定或人工编辑产物。`,'production-empty'))
   }
   if(stage.id==='script_adaptation'){
    {const plan=episodePlan(project.basic_info),setting=element('div','','production-episode-plan');setting.append(element('p',`需要分集时，每集参考 ${plan.reference_minutes} 分钟，上下浮动 ${Math.round(plan.tolerance*100)}%（${plan.min_minutes}～${plan.max_minutes} 分钟）；不需要分集的剧本只有一集，按实际时长。每集时长由各场的估算时长累加，不按字数计算。修改后对下一次生成或修改剧本生效。`,'meta'),button('修改分集设置',()=>openFields('修改分集设置',{episode_minutes:plan.reference_minutes,tolerance_percent:Math.round(plan.tolerance*100)},value=>{const {id,...basic}=project.basic_info;return {kind:'basic_info',value:{...basic,episode_minutes:value.episode_minutes,episode_tolerance:value.tolerance_percent/100},expected_revision:projectNodeStates(project).project.product_revision}})));section.append(setting)}
@@ -316,7 +307,7 @@ export function createProjectDocumentView(root,{project:initial,executionStates:
     editDialogue:(shot,line)=>openFields(`编辑镜头 ${shot.sequence} 对白`,{text:line.text,...line.delivery},value=>{const {text,...delivery}=value;return shotCommand(line.id,{text,delivery})})
    })
   }
-  mediaControls=productionControls({video:videoFor,actives,assetKind:merged?state.assetDesignKind:null,root,section,project,stage:merged?'asset_preparation':stage.id,clipIds:scoped&&episode?episodeClipIds:null,episode:scoped?episode:null,command:async command=>{await commit(command);paint()},request,run,openEditor:editor,openFields,openFile,fileUrl,active,assetStates})
+  mediaControls=productionControls({video:videoFor,actives,assetKind:merged?state.assetDesignKind:null,root,section,project,stage:merged?'asset_preparation':stage.id,clipIds:scoped&&episode?episodeClipIds:null,episode:scoped?episode:null,command:async command=>{await commit(command);paint()},request,run,openEditor:editor,openFields,openFile,fileUrl,active,assetStates,openImageRules:()=>showRules(panelStages.find(row=>row.id==='asset_preparation'))})
   if(scoped){
    // 剧集制作：顶部分集tab，下面是本集的步骤子tab。
    const episodeTabs=element('nav','','library-tabs production-episode-tabs'),stepTabs=element('nav','','library-tabs production-episode-steps')
@@ -333,11 +324,12 @@ export function createProjectDocumentView(root,{project:initial,executionStates:
  }
  function showRules(stage){
   close();mediaControls?.dispose();sourceControlsDispose?.();
-  recordView=createRulesDetail({title:`${stage.title} · 规则管理`,load:()=>request?request(`production-rules?stage=${stage.id}`):Promise.reject(new Error('规则读取接口不可用')),change:request?command=>request(`production-rules?stage=${stage.id}`,{method:'POST',headers:{'content-type':'application/json','x-drama-request':'1'},body:JSON.stringify(command)}):undefined,onBack:()=>{recordView.dispose();recordView=null;paint()}});
+  const imageRules=stage.id==='asset_preparation'
+  recordView=createRulesDetail({title:imageRules?'生图规则':`${stage.title} · 规则管理`,groups:imageRules?['generate']:undefined,load:()=>request?request(`production-rules?stage=${stage.id}`):Promise.reject(new Error('规则读取接口不可用')),change:request?command=>request(`production-rules?stage=${stage.id}`,{method:'POST',headers:{'content-type':'application/json','x-drama-request':'1'},body:JSON.stringify(command)}):undefined,onBack:()=>{recordView.dispose();recordView=null;paint()}});
   root.replaceChildren(recordView.element);
  }
  function showHistory(stage){
   close();const files=element('section','','production-record-files');const detail=async id=>{const data=(await request(`task-history?${new URLSearchParams({project_id:project.basic_info.id,node_type:stage.id,id})}`)).detail;const refs=new Set(),collect=value=>{if(value&&typeof value==='object')for(const [key,item]of Object.entries(value)){if(key.endsWith('_ref')&&typeof item==='string')refs.add(item);else if(item&&typeof item==='object')collect(item)}};collect(data);files.replaceChildren(element('h3','完整输入、提示词、候选与工具记录'));for(const ref of refs)files.append(button(ref,()=>openFile(ref,stage.id,{readOnly:true,groupId:id})));return data};const query=new URLSearchParams({project_id:project.basic_info.id,node_type:stage.id});recordView=createTaskHistory({document:root.ownerDocument,presentation:taskHistoryPresentation,title:`${stage.title} · 任务记录`,nodeTypes:[{type:stage.id,label:stage.title}],initialView:{node_type:stage.id},onBack:()=>{recordView.dispose();recordView=null;paint()},source:{history:filter=>request(`task-history?${new URLSearchParams({...filter,project_id:project.basic_info.id,node_type:stage.id})}`),detail}});root.replaceChildren(recordView.element,files)
  }
- paint();if(request&&sessionId){void reload().catch(()=>{});follow();}return {update(next,{executionStates:nextExecutions=executionStates}={}){if(!alive)return;acceptProject(next);executionStates=nextExecutions;if(!dialog&&!root.querySelector('dialog[open]')&&!root.getRootNode().activeElement?.classList.contains('node-ui-opinion'))repaint()},dispose(){alive=false;videos.clear();memoryPanel.dispose();clearInterval(poll);mediaControls?.dispose();sourceControlsDispose?.();close();recordView?.dispose();root.classList.remove('production-workspace','project-production')},get isShowingRecords(){return !!recordView}}
+ paint();if(request&&sessionId){void reload().catch(()=>{});follow();}return {update(next,{executionStates:nextExecutions=executionStates}={}){if(!alive)return;acceptProject(next);executionStates=nextExecutions;if(!dialog&&!root.querySelector('dialog[open]:not(.production-generate-dialog)')&&!root.getRootNode().activeElement?.classList.contains('node-ui-opinion'))repaint()},dispose(){alive=false;videos.clear();memoryPanel.dispose();clearInterval(poll);mediaControls?.dispose();sourceControlsDispose?.();close();recordView?.dispose();root.classList.remove('production-workspace','project-production')},get isShowingRecords(){return !!recordView}}
 }

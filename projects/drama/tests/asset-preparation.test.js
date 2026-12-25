@@ -29,7 +29,7 @@ test('出图提示词只含名称与文字定义，按名称说明参考图，�
 
 test('默认出图规则只含图片要求，不追加通用作者/审核者长段',async()=>{
  const book=await defaultRuleBook('asset_preparation'),text=JSON.stringify(book)
- assert.equal(book.generate.length,2);assert.match(book.generate[0].text,/^一幅完整的单幅画面/);assert.ok(book.review.length>=1)
+ assert.equal(book.generate.length,2);assert.match(book.generate[0].text,/^一幅完整的单幅画面/);assert.equal(book.review.length,0)
  assert.doesNotMatch(JSON.stringify(book.generate),/服装|道具|场景|造型|水印|拼图|文字/,'出图规则不提其他类别，也不用否定词')
  assert.doesNotMatch(text,/输出契约|Schema|提交当前动作|连续逐字证据|passed/)
 })
@@ -145,7 +145,7 @@ test('准备阶段的原始资料：出图对象、文字定义、图片要求�
  assert.deepEqual(fresh.reference_images,[{purpose:'人工参考图',image_id:'img_manual'}]);assert.deepEqual(fresh.missing,[]);assert.equal(fresh.supports_reference_images,true)
  project.asset_library.character_looks[0].image_ids=['img_old'];project.asset_library.clothing[0].image_ids=['img_cloth']
  const again=unitMaterials(project,{target_id:'look',requirement:'换成侧身',base_image_id:'img_old'},'grok-image')
- assert.deepEqual(again.reference_images,[{purpose:'原图（在它的基础上生成）',image_id:'img_old'}],'造型的衣服写在文字里，不再引用服装图');assert.deepEqual(again.missing,[]);assert.equal(again.image_requirement,'换成侧身')
+ assert.deepEqual(again.reference_images,[{purpose:'原图（在它的基础上生成）',image_id:'img_old'},{purpose:'人工参考图',image_id:'img_manual'}],'重出时原图在前，已导入参考图随后；造型的衣服写在文字里，不再引用服装图');assert.deepEqual(again.missing,[]);assert.equal(again.image_requirement,'换成侧身')
  const look=project.asset_library.character_looks[0],related={character:project.asset_library.characters[0],props:[]}
  assert.deepEqual(referencePlan(project,'character_looks',look,related,{base_image_id:'img_old'},'grok-image').referenceRows.map(row=>row.image_id),again.reference_images.map(row=>row.image_id))
  const plain=unitMaterials(project,{target_id:'look',requirement:'',base_image_id:'img_old'},'other-model');assert.deepEqual(plain.reference_images,[]);assert.deepEqual(plain.missing,['图片模型 other-model 不支持参考图，本次只按文字生成'])

@@ -10,11 +10,11 @@ const hasAsset=(project,id)=>Object.values(project.asset_library).some(rows=>row
 const referenceImage=asset=>asset.selected_image_id||(asset.image_ids.length===1?asset.image_ids[0]:null)
 
 /** 一个出图单元将使用的参考图及缺少的资料；准备阶段展示和实际执行共用，保证两处一致。
- * 规则：已有图时以原图为参考；没有图时，造型以人物参考图为参考，人物参考图或缺图的造型以该人物已有的造型图为参考，保持同一张脸；都没有时以人工参考图为参考。造型另带道具的图。 */
+ * 规则：已导入的参考图始终用于本次出图；重出时原图排在最前。没有原图时，造型以人物图为参考，人物或缺图的造型以该人物已有的造型图为参考，保持同一张脸。造型另带道具的图。 */
 export function referencePlan(project,kind,asset,related,unit,model){
   // 原图仍属于该素材时才用作参考（生成前可能已被删除）。
   const baseImageId=unit.base_image_id&&asset.image_ids.includes(unit.base_image_id)?unit.base_image_id:null
-  // 同一人物的其他图：先人物参考图，再第一套已有图片的造型，保持同一张脸。
+  // 同一人物的其他图：先人物图，再第一套已有图片的造型，保持同一张脸。
   const personId=kind==='characters'?asset.id:kind==='character_looks'?asset.character_id:null
   const siblings=personId&&!baseImageId?[...project.asset_library.characters.filter(row=>row.id===personId).map(row=>['characters',row]),...project.asset_library.character_looks.filter(row=>row.character_id===personId).map(row=>['character_looks',row])]:[]
   const sibling=siblings.find(([,row])=>row.id!==asset.id&&referenceImage(row))||null
@@ -23,10 +23,10 @@ export function referencePlan(project,kind,asset,related,unit,model){
   // 当前图片模型不支持参考图时忽略参考，按文字定义生成。
   const supportsReferences=['gpt-image','grok-image'].includes(model)
   for(const [sourceKind,source]of sources){const imageId=referenceImage(source);if(!imageId){missing.push(`${kindNames[sourceKind]}「${source.name}」还没有可用的图片`);continue}if(!supportsReferences)continue;const row=referenceRows.find(item=>item.image_id===imageId);if(row)row.subjects.push({kind:sourceKind,name:source.name});else referenceRows.push({image_id:imageId,subjects:[{kind:sourceKind,name:source.name}]})}
-  // 人工参考图：造型没有自己的参考图时沿用所属人物的。
+  // 人工参考图只来自导入：造型没有自己的参考图时沿用所属人物的。有原图或同人物图时也带上。
   const manual=project.asset_references.find(row=>row.asset_id===asset.id)||(kind==='character_looks'?project.asset_references.find(row=>row.asset_id===asset.character_id):null)
-  if(supportsReferences&&manual&&!baseImageId&&!sibling){const at=referenceRows.findIndex(row=>row.image_id===manual.image_id);if(at>=0)referenceRows.splice(at,1);referenceRows.unshift({image_id:manual.image_id,manual:true,subjects:[{kind,name:asset.name}]})}
   if(supportsReferences&&baseImageId){const at=referenceRows.findIndex(row=>row.image_id===baseImageId);if(at>=0)referenceRows.splice(at,1);referenceRows.unshift({image_id:baseImageId,original:true,subjects:[{kind,name:asset.name}]})}
+  if(supportsReferences&&manual&&manual.image_id!==baseImageId){const at=referenceRows.findIndex(row=>row.image_id===manual.image_id);if(at>=0)referenceRows.splice(at,1);const originalAt=referenceRows.findIndex(row=>row.original);referenceRows.splice(originalAt>=0?originalAt+1:0,0,{image_id:manual.image_id,manual:true,subjects:[{kind,name:asset.name}]})}
   if(!baseImageId&&!sibling&&!manual)missing.push('没有原图和人工参考图，主体按文字定义生成')
   if(!supportsReferences)missing.push(`图片模型 ${model} 不支持参考图，本次只按文字生成`)
   return {referenceRows,supportsReferences,missing}

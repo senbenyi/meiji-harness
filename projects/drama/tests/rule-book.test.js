@@ -42,10 +42,10 @@ test('整份保存的任一分组无效、并发或所见正文变化时全部�
 test('各节点本地默认规则启动即生效，清空不恢复默认',async()=>{
  for(const stage of ['script_adaptation','shot_design','video_prompt','asset_preparation','video_render']){
   const book=await defaultRuleBook(stage)
-  assert.ok(book.generate.length>1);assert.ok(book.review.length>1)
+  assert.ok(book.generate.length>1);if(stage==='asset_preparation')assert.equal(book.review.length,0);else assert.ok(book.review.length>1)
   assert.ok([...book.generate,...book.review].every(row=>row.published?.enabled))
   const unsaved=await frozenRules(stage,{})
-  assert.equal(unsaved.rule_set.generate.length,book.generate.length);assert.ok(unsaved.action_rules.review.length>0)
+  assert.equal(unsaved.rule_set.generate.length,book.generate.length);if(stage==='asset_preparation')assert.equal(unsaved.action_rules.review.length,0);else assert.ok(unsaved.action_rules.review.length>0)
   assert.deepEqual(freezeRuleSet({book}).rule_set,unsaved.rule_set)
  }
  const settings={book:{revision:1,generate:[],review:[]}}
@@ -56,6 +56,16 @@ test('默认规格按段落与列表分别成条，不把整段列表放进一�
  const book=await defaultRuleBook('video_prompt')
  for(const key of ['本步是组装','先看分片的mode','文本（text）','首尾帧（first_frame）','多模态（reference）','正文组装'])assert.ok(book.generate.some(r=>r.text.startsWith(key)))
  assert.ok([...book.generate,...book.review].every(r=>r.published?.enabled&&!/^\s*(?:[-*]|\d+[.、])\s/.test(r.text)))
+})
+
+test('资产设定默认规则只收录重要人物的重要道具，并允许人工添加',async()=>{
+ const book=await defaultRuleBook('asset_design'),generate=book.generate.map(row=>row.text).join('\n'),review=book.review.map(row=>row.text).join('\n')
+ assert.match(generate,/只收录重要人物的重要道具/)
+ assert.match(generate,/由用户在面板人工添加/)
+ assert.doesNotMatch(generate,/推动情节的关键物件/)
+ assert.match(review,/重要人物的重要道具缺失/)
+ assert.match(review,/非重要人物的道具/)
+ assert.doesNotMatch(review,/不推动情节的道具/)
 })
 
 test('保存只是草稿，确认绑定正文版本，编辑生效规则保留旧版直到重新确认',()=>{

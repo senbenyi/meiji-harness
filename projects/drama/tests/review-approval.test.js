@@ -86,7 +86,7 @@ test('未通过后又人工编辑的剧本可以人工通过，整个节点完�
  await assert.rejects(f.run('asset_design',{unit_id:second.id}),/剧本改编还没有通过.*人工通过/)
  await f.approve('script_adaptation');const after=await f.project()
  assert.equal(after.script_adaptation.state.status,'confirmed');assert.deepEqual(after.script_adaptation.state.episode_reviews,after.script_adaptation.data.episodes)
- for(const stage of ['asset_design','shot_design'])for(const unit_id of [first.id,second.id])await f.run(stage,{unit_id})
+ await f.run('asset_design');for(const unit_id of [first.id,second.id])await f.run('shot_design',{unit_id})
 })
 
 test('主动编辑、审核中途停止或审核出错后都能人工通过；没有内容时拒绝',async t=>{

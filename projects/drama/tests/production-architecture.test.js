@@ -63,7 +63,7 @@ test('规则接口返回独立待确认分组，运行结构仍从项目Schema�
  for(const stage of ['script_adaptation','shot_design','video_prompt','asset_preparation','video_render']){
   const response=await fetch(`${f.api}/node-rules?session_id=${f.context.sessionId}&node_type=${stage}`);
   assert.equal(response.status,200);const result=await response.json(),format=expandedNodeFormat(stage);
-  assert.ok(result.book.generate.length);assert.ok(result.book.review.length);assert.equal(result.output_format,undefined);assert.deepEqual(result.effective.generate.map(r=>r.text),result.book.generate.map(r=>r.text));assert.deepEqual(result.effective.review.map(r=>r.text),result.book.review.map(r=>r.text));assert.ok(result.book.generate.every(row=>row.published?.enabled));
+  assert.ok(result.book.generate.length);if(stage==='asset_preparation')assert.equal(result.book.review.length,0);else assert.ok(result.book.review.length);assert.equal(result.output_format,undefined);assert.deepEqual(result.effective.generate.map(r=>r.text),result.book.generate.map(r=>r.text));assert.deepEqual(result.effective.review.map(r=>r.text),result.book.review.map(r=>r.text));assert.ok(result.book.generate.every(row=>row.published?.enabled));
   assert.doesNotMatch(JSON.stringify(format),/"\$ref"|"\$defs"/);
   if(['asset_preparation','video_render'].includes(stage)){
    assert.equal(format.generate.type,stage==='asset_preparation'?'image':'video');assert.equal(format.review.type,'manual');assert.ok(format.generate.saved_product.type);

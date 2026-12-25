@@ -115,6 +115,8 @@ export class ProductionService {
     const {projects}=this,{sessionId,projectId,requestId=randomUUID(),source='ui'}=context
     if(!projectStages.some(s=>s.id===stage&&s.id!=='project'))throw new TypeError('未知制作步骤')
     const groupId=requestIdentity(['production',sessionId,requestId]),options={...input};if(typeof options.instruction!=='string'&&options.instruction!==undefined)throw new TypeError('意见必须为文本');if((options.instruction||'').length>10000)throw new TypeError('意见最多10000字符')
+    // 资产设定按整剧执行，忽略调用方传入的集ID。asset_kind 指定时只提取该类。
+    if(stage==='asset_design'){delete options.unit_id;if(options.asset_kind==null||options.asset_kind==='')delete options.asset_kind;else if(!['characters','clothing','props','scenes'].includes(options.asset_kind))throw new TypeError('资产类型无效')}
     if(stage==='script_adaptation'&&source==='conversation'&&(typeof context.userRequest!=='string'||context.userRequest.length>10000))throw new TypeError('会话用户需求必须为文本且最多10000字符')
     await this.memoryMaintenance.settled((await projects.context(sessionId,projectId)).basic_info.id,context.signal)
     if(!options.resume_of&&!projects.records.tasks.detail(projects.records.scope,groupId)&&['asset_design','shot_design','video_prompt','asset_preparation','video_render'].includes(stage)){const project=await projects.context(sessionId,projectId);if(!projects.blockingExecution(project.basic_info.id))await this.memoryMaintenance.ensure(stage,{sessionId,projectId:project.basic_info.id})}

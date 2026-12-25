@@ -1,11 +1,13 @@
 import {element,showPanelDialog} from './ui/panel-dom.js'
 import {renderShotDetail} from '../node_box/shot_design/ui/shot-list.js'
-import {requiredAssetIds,costumeGaps,imageOutdated,personalClothing} from '../node_box/asset_preparation/ui/asset-definition.js'
+import {requiredAssetIds,costumeGaps,imageOutdated,personalClothing,relatedAssets,assetDefinition,kindNames} from '../node_box/asset_preparation/ui/asset-definition.js'
 // 各素材卡片里人工填写的图片要求：只保留在当前页面，页面重画后仍在。
 const imageRequirements=new Map()
+// 生图弹窗在页面重画后按这个目标重新打开，便于生成完成后继续人工核对结果图。
+let generateSession=null
 const names={characters:'人物',clothing:'服装',props:'道具',scenes:'场景',character_looks:'人物造型'}
 const newVideo=src=>{const video=element('video');video.controls=true;video.preload='metadata';video.src=src;return video}
-export function productionControls({video:videoFor=newVideo,actives=null,assetKind=null,root,section,project,stage,command,request,run,openEditor,openFields,openFile,fileUrl,active,assetStates={},clipIds=null,episode=null}){
+export function productionControls({video:videoFor=newVideo,actives=null,assetKind=null,root,section,project,stage,command,request,run,openEditor,openFields,openFile,fileUrl,active,assetStates={},clipIds=null,episode=null,openImageRules}={}){
  // clipIds给定时只显示这些分片（某一集），保存时仍提交全部分片。
  const shownClips=project.clip_arrangement.clips.filter(clip=>!clipIds||clipIds.has(clip.id))
  const button=(text,fn)=>{const b=element('button',text);b.type='button';b.onclick=async()=>{try{await fn()}catch(error){const notice=root.querySelector('[role=status]');if(notice){notice.textContent=error.message;notice.hidden=false}}};return b}
@@ -70,6 +72,33 @@ export function productionControls({video:videoFor=newVideo,actives=null,assetKi
   const looks=new Map(project.asset_library.character_looks.map(look=>[look.id,look]))
   const needed=requiredAssetIds(project)
   const nameOf=(rows,id)=>rows.find(row=>row.id===id)?.name
+  const imageTypes='image/png,image/jpeg,image/webp',current=row=>row.selected_image_id||row.image_ids.at(-1)||null
+  const locate=id=>{for(const kind of Object.keys(names)){const asset=project.asset_library[kind].find(row=>row.id===id);if(asset)return {kind,asset}}return null}
+  const chooseSource=(title,picker,onLibrary)=>{const dialog=element('dialog','','production-editor production-import-source'),bar=element('div','','node-ui-buttons'),close=()=>{if(dialog.open)dialog.close();dialog.remove()};bar.append(button('从本地导入',()=>{close();picker.click()}),button('从素材库导入',()=>{close();return onLibrary()}),button('取消',close));dialog.setAttribute('aria-label',title);dialog.append(element('h3',title),bar);root.append(dialog);showPanelDialog(dialog);dialog.addEventListener('close',()=>dialog.remove(),{once:true})}
+  const openGenerateDialog=(targetId,requirementOwnerId=targetId)=>{
+   const found=locate(targetId);if(!found){generateSession=null;return}
+   generateSession={targetId,requirementOwnerId}
+   const {kind,asset}=found,resultId=current(asset),generation=assetStates[asset.id],reference=project.asset_references.find(row=>row.asset_id===asset.id)||(kind==='character_looks'?project.asset_references.find(row=>row.asset_id===asset.character_id):null)
+   const modal=element('dialog','','production-editor production-generate-dialog'),head=element('div','','section-head'),pair=element('div','','production-generate-pair'),materials=element('section','','production-generate-block'),rules=element('section','','production-generate-block'),requirement=element('input'),ruleText=element('pre','正在加载生图规则…','production-generate-rules'),actions=element('div','','node-ui-buttons'),error=element('p','','error'),status=element('p','','meta')
+   const close=()=>{generateSession=null;if(modal.open)modal.close();modal.remove()}
+   modal.setAttribute('aria-label',`生成${asset.name}的图`);head.append(element('h3',`生成${kindNames[kind]}「${asset.name}」`),button('关闭',close))
+   const figure=(label,imageId,empty)=>{const box=element('figure','','production-generate-figure');box.append(element('figcaption',label));if(imageId)box.append(thumbnail(imageUrl(imageId),`${asset.name}${label}`));else box.append(element('p',empty,'meta production-generate-empty'));return box}
+   const referenceBox=figure('参考图',reference?.image_id||null,'尚未导入参考图')
+   const importWrap=inputFile('参考图：本地文件',imageTypes,base64=>command({kind:'reference_import',stage:'asset_preparation',target_id:asset.id,base64})),picker=importWrap.querySelector('input')
+   importWrap.hidden=true
+   referenceBox.append(button(reference?'重新导入参考图':'导入参考图',()=>chooseSource('导入参考图',picker,()=>gallery(asset,imageId=>command({kind:'reference_import',stage:'asset_preparation',target_id:asset.id,image_id:imageId})))),importWrap)
+   if(reference)referenceBox.append(button('移除参考图',()=>command({kind:'reference_remove',stage:'asset_preparation',target_id:reference.asset_id})))
+   pair.append(referenceBox,figure('结果图',resultId,generation?.status==='running'?'正在生成结果图':generation?.status==='queued'?'结果图排队中':'尚未生成结果图'))
+   requirement.type='text';requirement.className='production-image-requirement';requirement.placeholder='图片要求';requirement.setAttribute('aria-label',`${asset.name}的图片要求`);requirement.value=imageRequirements.get(requirementOwnerId)||'';requirement.oninput=()=>imageRequirements.set(requirementOwnerId,requirement.value)
+   materials.append(element('h4','基础原始资料'),element('pre',assetDefinition({kind,asset,related:relatedAssets(project,kind,asset)}),'production-generate-materials'),requirement)
+   rules.append(element('h4','生图规则'),ruleText,button('编辑生图规则',()=>openImageRules?.()))
+   status.textContent=generation?.status==='failed'?(generation.reason?`上次生成失败：${generation.reason}`:'上次生成失败'):'生成完成后请在此人工核对结果图。'
+   const start=button(resultId?'重新生成':'开始生成',async()=>{try{const text=(imageRequirements.get(requirementOwnerId)||'').trim();await run('asset_preparation',text?{target_id:asset.id,regenerate:true,image_requirement:text}:{target_id:asset.id,regenerate:true})}catch(cause){error.textContent=cause.message}})
+   start.classList.add('production-primary');start.disabled=generation?.status==='running'||generation?.status==='queued';actions.append(start,button('关闭',close))
+   modal.append(head,pair,materials,rules,status,error,actions);root.append(modal);showPanelDialog(modal)
+   if(request)void request('production-rules?stage=asset_preparation').then(data=>{if(!modal.isConnected)return;const rows=data.effective?.generate||[];ruleText.textContent=rows.length?rows.map((row,index)=>`${index+1}. ${row.text}`).join('\n\n'):'（未配置生图规则）'}).catch(cause=>{if(modal.isConnected)ruleText.textContent=cause.message||'生图规则加载失败'})
+   else ruleText.textContent='规则读取接口不可用'
+  }
   // assetKind给定时（资产设定分类的类型tab）只显示该类型。
   for(const groupKind of ['characters','scenes','clothing','props'].filter(kind=>!assetKind||kind===assetKind)){
    // 个人服装归到所属人物卡片里，“群像”只放人群统一服装和未归属的服装。
@@ -91,12 +120,8 @@ export function productionControls({video:videoFor=newVideo,actives=null,assetKi
     const usedBy=[...project.shot_design.shots].sort((a,b)=>a.sequence-b.sequence).filter(shot=>shot.scene_id===asset.id||shot.props.some(prop=>prop.prop_id===asset.id)||shot.characters.some(character=>{const look=looks.get(character.look_id);return character.character_id===asset.id||character.look_id===asset.id||look?.prop_ids.includes(asset.id)}))
     card.append(element('p',usedBy.length?'用于：'+usedBy.map(shot=>`镜头 ${String(shot.sequence).padStart(2,'0')}`).join('；'):'尚未关联镜头。','production-asset-usage'))
     // 卡位一排：参考图、实际图（人物图一张，造型图可选）。每个卡位只显示当前使用的一张图：已选用的，否则最新一张。
-    const imageTypes='image/png,image/jpeg,image/webp',current=row=>row.selected_image_id||row.image_ids.at(-1)||null
     const requirement=element('input');requirement.type='text';requirement.className='production-image-requirement';requirement.placeholder='图片要求';requirement.setAttribute('aria-label',`${asset.name}的图片要求`);requirement.value=imageRequirements.get(asset.id)||'';requirement.oninput=()=>imageRequirements.set(asset.id,requirement.value)
-    const generate=input=>{const text=(imageRequirements.get(asset.id)||'').trim();return run('asset_preparation',text?{...input,image_requirement:text}:input)}
     const small=(text,fn,label)=>{const b=button(text,fn);b.classList.add('production-slot-button');b.setAttribute('aria-label',label);return b}
-    // 导入先选来源：本地文件或素材库。
-    const chooseSource=(title,picker,onLibrary)=>{const dialog=element('dialog','','production-editor production-import-source'),bar=element('div','','node-ui-buttons'),close=()=>{if(dialog.open)dialog.close();dialog.remove()};bar.append(button('从本地导入',()=>{close();picker.click()}),button('从素材库导入',()=>{close();return onLibrary()}),button('取消',close));dialog.setAttribute('aria-label',title);dialog.append(element('h3',title),bar);root.append(dialog);showPanelDialog(dialog);dialog.addEventListener('close',()=>dialog.remove(),{once:true})}
     const slot=({role,title,caption,owner,imageId,onRemove,removeLabel,onFile,onLibrary,onGenerate,onEdit})=>{
      const box=element('div','','production-image-slot'),wrap=inputFile(`${title}：本地文件`,imageTypes,onFile),picker=wrap.querySelector('input'),open=()=>chooseSource(`导入${title}`,picker,onLibrary),bar=element('div','','production-slot-actions');wrap.hidden=true;box.dataset.slot=role;box.dataset.slotOwner=owner.id
      if(imageId){const frame=element('div','','production-image-frame'),remove=button('',onRemove);remove.classList.add('production-image-remove');remove.setAttribute('aria-label',removeLabel);remove.title=removeLabel;remove.innerHTML='<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg>';frame.append(thumbnail(imageUrl(imageId),`${owner.name}${title}`),remove);box.append(frame)}
@@ -107,7 +132,7 @@ export function productionControls({video:videoFor=newVideo,actives=null,assetKi
     }
     // 实际图卡位：导入后即使用；AI生成时后台按“原图、同一人物的其他造型、参考图”的顺序选参考。
     const slotStatus=row=>{const state=assetStates[row.id]?.status;return state==='running'?'生成中':state==='queued'?'排队中':state==='failed'?'生成失败':current(row)?'':needed.has(row.id)?'待生成':''}
-    const imageSlot=(role,title,label,row,onEdit)=>{const imageId=current(row),status=slotStatus(row);slot({role,title,caption:label+(status?` · ${status}`:''),owner:row,imageId,removeLabel:'删除图片（素材库中仍保留）',onRemove:()=>command({kind:'image_remove',stage:'asset_preparation',target_id:row.id,image_id:imageId}),onFile:base64=>command({kind:'image_import',stage:'asset_preparation',target_id:row.id,base64}),onLibrary:()=>gallery(row),onGenerate:()=>generate({target_id:row.id,regenerate:true}),onEdit})}
+    const imageSlot=(role,title,label,row,onEdit)=>{const imageId=current(row),status=slotStatus(row);slot({role,title,caption:label+(status?` · ${status}`:''),owner:row,imageId,removeLabel:'删除图片（素材库中仍保留）',onRemove:()=>command({kind:'image_remove',stage:'asset_preparation',target_id:row.id,image_id:imageId}),onFile:base64=>command({kind:'image_import',stage:'asset_preparation',target_id:row.id,base64}),onLibrary:()=>gallery(row),onGenerate:()=>openGenerateDialog(row.id,asset.id),onEdit})}
     const editDefinition=(kind,asset)=>()=>kind==='character_looks'?lookEditor(asset):openFields('编辑定义',{name:asset.name,description:asset.description,...(kind==='clothing'?{group_key:asset.group_key}:{}),...(kind==='scenes'?{layout:asset.layout,entrances:asset.entrances,landmarks:asset.landmarks}:{}),...(kind==='characters'?{voice_description:asset.voice_profile.description}:{})},value=>{const library=structuredClone(project.asset_library),target=library[kind].find(a=>a.id===asset.id),{voice_description,...definition}=value;Object.assign(target,definition);if(kind==='characters'&&voice_description!==target.voice_profile.description){target.voice_profile.description=voice_description;target.voice_profile.revision++};return {kind:'product',stage:'asset_preparation',value:library,expected_revision:project.node_states.asset_preparation.product_revision}})
     {const reference=project.asset_references.find(row=>row.asset_id===asset.id)
      slot({role:'reference',title:'参考图',caption:'参考图',owner:asset,imageId:reference?.image_id||null,removeLabel:'移除参考图',onRemove:()=>command({kind:'reference_remove',stage:'asset_preparation',target_id:asset.id}),onFile:base64=>command({kind:'reference_import',stage:'asset_preparation',target_id:asset.id,base64}),onLibrary:()=>gallery(asset,imageId=>command({kind:'reference_import',stage:'asset_preparation',target_id:asset.id,image_id:imageId}))})}
@@ -125,6 +150,7 @@ export function productionControls({video:videoFor=newVideo,actives=null,assetKi
     group.append(card)
    }
   }
+  if(generateSession)openGenerateDialog(generateSession.targetId,generateSession.requirementOwnerId)
  }
  if(stage==='clip_arrangement'){
   const clips=shownClips,shots=new Map(project.shot_design.shots.map(shot=>[shot.id,shot])),named=(rows,id)=>rows.find(row=>row.id===id)?.name
@@ -168,5 +194,5 @@ export function productionControls({video:videoFor=newVideo,actives=null,assetKi
   for(const item of project.delivery.exports.filter(row=>!episode||row.episode_id===episode.id)){const card=element('article','','production-card'),video=videoFor(fileUrl(item.file_ref)),download=element('a','下载成片');download.href=fileUrl(item.file_ref,true);download.download='';card.append(element('h4',`${project.script_adaptation.data.episodes.find(e=>e.id===item.episode_id)?.title||project.episodes.find(e=>e.id===item.episode_id)?.title||'连续成片'} · 合成视频`),video,download,button('查看验证报告',()=>openFile(item.validation_report_ref,'delivery',{readOnly:true})));if(item.subtitles_ref){const subtitle=element('a','下载本集字幕');subtitle.href=fileUrl(item.subtitles_ref,true);subtitle.download='';card.append(subtitle)}controls.append(card)}
  }
  if(controls.childNodes.length)section.append(controls)
- return {dispose(){for(const dialog of root.querySelectorAll('.production-gallery,.production-media-modal,.production-image-preview')){if(dialog.open)dialog.close();dialog.remove()}}}
+ return {dispose({keepGenerate=false}={}){if(!keepGenerate)generateSession=null;for(const dialog of root.querySelectorAll('.production-gallery,.production-media-modal,.production-image-preview,.production-generate-dialog,.production-import-source')){if(dialog.open)dialog.close();dialog.remove()}}}
 }
