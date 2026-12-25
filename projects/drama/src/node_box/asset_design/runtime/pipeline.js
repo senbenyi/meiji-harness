@@ -15,6 +15,11 @@ function assertAssetKind(kind){if(kind==null||kind==='')return null;if(!designKi
 // 造型只在组成它的人物、服装、道具都在给定范围内时提供。
 const looksWithin=(library,assets)=>{const ids=new Set(designKinds.flatMap(kind=>assets[kind].map(row=>row.id)));return library.character_looks.filter(look=>[look.character_id,...look.prop_ids].every(id=>ids.has(id)))}
 const designAssets=library=>{const assets=Object.fromEntries(designKinds.map(kind=>[kind,library[kind]]));return {...assets,character_looks:looksWithin(library,assets)}}
+// 提取以改编剧本为准：只因旧分镜还在引用而暂留的道具不给模型看，免得被重新收录；同名重新收录时仍由程序沿用原ID和图片。
+const extractionAssets=project=>{
+ const retained=new Set(project.asset_retention.ids),assets=designAssets(project.asset_library)
+ return {...assets,props:assets.props.filter(row=>!retained.has(row.id)),character_looks:assets.character_looks.map(look=>({...look,prop_ids:look.prop_ids.filter(id=>!retained.has(id))}))}
+}
 
 /** 剧本各场地点按出现顺序去重，供场景资产归并参考。 */
 export function sceneLocations(script){
@@ -62,8 +67,8 @@ export async function prepareUnit(ctx,project,unit){
   :scope
   ?`本次只提取${label}。提交全剧应收录的${label}完整列表；其他类数组留空，由程序保留已有定义。审核时只核对本类，不因其他类尚未提取或未在本次提交而判缺失`
   :'提交全剧完整的人物、服装、道具、场景四类资产定义及每个人物的造型（不是局部修改）'
- const prepared={...unit,context_mode:'complete',read_refs:[],material:{script:{title:script.title,episodes:script.episodes.map(({title,scenes})=>({title,scenes}))},scene_locations:sceneLocations(script),asset_library:designView(project.asset_library,designAssets(project.asset_library)),
-  instruction:`完整改编剧本正文、各场地点索引及已有资产定义已提供。${scopedHint}。已有资产只作参考：符合收录条件的沿用原名称以保留其图片和声线，其余直接不列出，由程序处理它们与现有分镜的关系。${scope&&scope!=='characters'?'':'每个出镜人物至少一套造型，剧本写明换装时每套装束一套造型，造型只写三部分：description基础特征（外貌、身材、发型妆容），costume衣服（按外套、内搭含领口样式、下装、鞋、配饰逐项写全款式、颜色、材质，敞开穿的外套必须写内搭），props可选道具（已有或本次定义的道具名称，可为空）；character写所属人物名称。'}服装资产只收录群像统一服装。只写名称与文字定义，不生成或复制任何ID、图片引用或版本号。`}}
+ const prepared={...unit,context_mode:'complete',read_refs:[],material:{script:{title:script.title,episodes:script.episodes.map(({title,scenes})=>({title,scenes}))},scene_locations:sceneLocations(script),asset_library:designView(project.asset_library,extractionAssets(project)),
+  instruction:`完整改编剧本正文、各场地点索引及已有资产定义已提供。${scopedHint}。已有资产只作参考：符合收录条件的沿用原名称以保留其图片和声线，其余直接不列出。是否收录只看改编剧本的正文和场次，不因已有资产里有就收录。${scope&&scope!=='characters'?'':'每个出镜人物至少一套造型，剧本写明换装时每套装束一套造型，造型只写三部分：description基础特征（外貌、身材、发型妆容），costume衣服（按外套、内搭含领口样式、下装、鞋、配饰逐项写全款式、颜色、材质，敞开穿的外套必须写内搭），props可选道具（已有或本次定义的道具名称，可为空）；character写所属人物名称。'}服装资产只收录群像统一服装。只写名称与文字定义，不生成或复制任何ID、图片引用或版本号。`}}
  const unitRef=await this.projects.documents.writeArtifact(project.basic_info.id,JSON.stringify(prepared),{extension:'json'})
  return {unit:prepared,unitRef}
 }

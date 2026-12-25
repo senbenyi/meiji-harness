@@ -58,14 +58,13 @@ test('默认规格按段落与列表分别成条，不把整段列表放进一�
  assert.ok([...book.generate,...book.review].every(r=>r.published?.enabled&&!/^\s*(?:[-*]|\d+[.、])\s/.test(r.text)))
 })
 
-test('资产设定默认规则只收录重要人物的重要道具，并允许人工添加',async()=>{
+test('资产设定默认规则按改编剧本只收录推动情节的道具，有数量上限，并允许人工添加',async()=>{
  const book=await defaultRuleBook('asset_design'),generate=book.generate.map(row=>row.text).join('\n'),review=book.review.map(row=>row.text).join('\n')
- assert.match(generate,/只收录重要人物的重要道具/)
- assert.match(generate,/由用户在面板人工添加/)
- assert.doesNotMatch(generate,/推动情节的关键物件/)
- assert.match(review,/重要人物的重要道具缺失/)
- assert.match(review,/非重要人物的道具/)
- assert.doesNotMatch(review,/不推动情节的道具/)
+ const props=book.generate.find(row=>row.text.startsWith('道具：')).text
+ assert.match(props,/只看改编剧本的正文和场次/);assert.match(props,/推动情节的关键物件/);assert.match(props,/全剧通常3到5件，拿不准的不收录/)
+ assert.match(props,/由用户在面板人工添加/);assert.doesNotMatch(props,/分镜|镜头/,'提取在分镜之前，道具规则不依赖分镜')
+ assert.doesNotMatch(generate,/重要人物的重要道具/);assert.match(generate,/不看已有分镜用过什么/)
+ assert.match(review,/推动情节的关键道具缺失/);assert.match(review,/不推动情节的道具/);assert.doesNotMatch(review,/重要人物的重要道具/)
 })
 
 test('保存只是草稿，确认绑定正文版本，编辑生效规则保留旧版直到重新确认',()=>{

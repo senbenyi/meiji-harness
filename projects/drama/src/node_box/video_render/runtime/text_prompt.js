@@ -26,7 +26,9 @@ export function textPrompt(project,context,fields){
  const names=[...new Set([...subjects.map(row=>row.name),...voices.keys()])]
  const subjectLines=names.map(name=>{const look=looks.find(row=>row.startsWith(name+'：'))?.slice(name.length+1),voice=voices.get(name);return `${name}：${[look,voice&&`声线${voice}`].filter(Boolean).join('；')}`}).filter(line=>!line.endsWith('：'))
  // Seedance官方指南：多镜头按“镜头1/镜头2”写，切镜写“镜头切到”，不写精确秒数；台词放{}，音效放<>，配乐放（）。
- const body=(fields.detailed_description??fields.integrated_multimodal_description).replace(/<d>\[[^\]]+\]\s*([\s\S]*?)<\/d>/g,'{$1}')
+ // 发声说明在H3提示词里是英文短词，这里换回分镜写的中文语气。
+ const lines=context.material.dialogues||[];let spoken=0
+ const body=(fields.detailed_description??fields.integrated_multimodal_description).replace(/(\(S\d+\))(, (?:as an off-screen narrator|with a )[^:<]*?,)? says(?: in standard Mandarin)?[^:<]*: (?=<d>)/g,(_,label,role='')=>{const delivery=lines[spoken++]?.delivery||{},manner=[/off-screen/.test(role)&&'画外音',delivery.emotion,delivery.pace&&`语速${delivery.pace}`,delivery.volume&&`音量${delivery.volume}`].filter(Boolean).join('，');return `${label}${manner?`（${manner}）`:''}：`}).replace(/<d>\[[^\]]+\]\s*([\s\S]*?)<\/d>/g,'{$1}')
  const parts=body.split(/\[Shot (\d+)\](?:\s*At \d{2}:\d{2}\.\d{3},?)?\s*/)
  const lead=plain(parts[0]),shots=[]
  for(let i=1;i<parts.length;i+=2){const text=plain(parts[i+1]);if(text)shots.push(`镜头${shots.length+1}：${shots.length?'镜头切到，':''}${text}`)}

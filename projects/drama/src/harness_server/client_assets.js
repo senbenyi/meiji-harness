@@ -19,6 +19,7 @@ export const clientAssets=new Map([
  ['client/ui/settings-ui.js',new URL('../client/ui/settings-ui.js',import.meta.url)],
  ['client/ui/task-operation.js',new URL('../client/ui/task-operation.js',import.meta.url)],
  ['client/ui/task-presentation.js',new URL('../client/ui/task-presentation.js',import.meta.url)],
+ ['client/ui/video-test.js',new URL('../client/ui/video-test.js',import.meta.url)],
  ['client/workbench.js',new URL('../client/workbench.js',import.meta.url)],
  ['node_box/project/ui/panel/project-forms.js',new URL('../node_box/project/ui/panel/project-forms.js',import.meta.url)],
  ['node_box/project/ui/panel/script-import.js',new URL('../node_box/project/ui/panel/script-import.js',import.meta.url)],

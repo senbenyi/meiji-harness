@@ -26,17 +26,30 @@ export function renderShotDetail(card,shot,project,{beatIds=null,editBeat=null,e
  })
 }
 
+/** 镜头里没有对上资产的名称：场景留空时原写法在区域里，造型留空时原写法在开场状态里。 */
+export function unmatchedNames(shot,project){
+ const {characters,character_looks:looks}=project.asset_library,rows=[]
+ if(!shot.scene_id)rows.push(`没有关联场景${shot.area?`（分镜写的是“${shot.area}”）`:''}，视频不会带场景图。可点“编辑镜头”选择场景。`)
+ for(const row of shot.characters){
+  if(row.look_id||row.presence==='voice_only'||!looks.some(look=>look.character_id===row.character_id))continue
+  const written=/^造型：([^，]+)/.exec(row.opening_state)?.[1]
+  rows.push(`${characters.find(item=>item.id===row.character_id)?.name}没有关联造型${written?`（分镜写的是“${written}”）`:''}，视频提示词不会写入造型的衣服。可用“按意见修改现有产物”补上。`)
+ }
+ return rows
+}
+
 export function renderShotList(section,project,{editShot,editBeat,editDialogue,episodeId=null,episodeLabel=''}){
  // 指定集时只显示这一集的镜头，镜头编号仍是全片编号。
  const shots=[...project.shot_design.shots].filter(shot=>!episodeId||shot.episode_id===episodeId).sort((a,b)=>a.sequence-b.sequence)
  const names=assetNames(project)
  const number=shot=>String(shot.sequence).padStart(2,'0')
  section.append(element('p',`${episodeLabel||'完整剧本'} · ${shots.length} 个镜头 · 预计 ${time(duration(shots))}`,'production-shot-summary'))
- const items=shots,group=element('div','','production-shot-group')
+ const items=shots,group=element('div','','production-shot-group'),unmatched=new Map(shots.map(shot=>[shot,unmatchedNames(shot,project)]).filter(([,rows])=>rows.length))
+ if(unmatched.size)section.append(element('p',`${unmatched.size} 个镜头的场景或造型没有关联到资产：镜头 ${[...unmatched.keys()].map(number).join('、')}`,'production-shot-unmatched'))
  if(!items.length)group.append(element('p','暂无镜头。','production-empty'))
   for(const shot of items){
    const card=element('article','','production-card production-shot-card'),scene=shot.scene_id?names.get(shot.scene_id):'未指定场景',head=element('div','','section-head')
-   head.append(element('h4',`镜头 ${number(shot)} · ${scene}`),button('编辑镜头',()=>editShot(shot)));card.append(head)
+   head.append(element('h4',`镜头 ${number(shot)} · ${scene}`),button('编辑镜头',()=>editShot(shot)));card.append(head);for(const text of unmatched.get(shot)||[])card.append(element('p',text,'production-shot-unmatched'))
    renderShotDetail(card,shot,project,{editBeat,editDialogue,showDuration:true,names})
    group.append(card)
   }

@@ -1,6 +1,7 @@
 import {promptContext} from '../../video_prompt/runtime/context.js'
 import {parsePrompt,validateStoredReferences} from '../../video_prompt/runtime/h3_prompt.js'
 import {textPrompt} from './text_prompt.js'
+import {voiceReference} from './voice_reference.js'
 import {videoUsesReferences} from '../../../settings/model-settings.js'
 import {UnitProductionExecutor} from '../../shared/production/unit_executor.js'
 import {uid,readJSON} from '../../shared/production/execution_support.js'
@@ -45,7 +46,7 @@ export class VideoProductionExecutor extends UnitProductionExecutor {
     if(mode==='reference'){
       options.referenceImages=await Promise.all(prompt.reference_images.map(row=>imageUrl(row.image_id)))
       if(prompt.voice_references.length){let seconds=0;options.referenceAudios=[]
-        for(const voice of prompt.voice_references){const bytes=await projects.documents.readArtifact(id,voice.audio_ref),media=await probeBytes(bytes,'wav',{signal:ctx.signal});if(!media.audio||media.duration<2||media.duration>15)throw new TypeError('音色样本需为2～15秒音频');seconds+=media.duration;options.referenceAudios.push(`data:audio/${voice.audio_ref.endsWith('.mp3')?'mpeg':'wav'};base64,${bytes.toString('base64')}`)}
+        for(const voice of prompt.voice_references){const bytes=await projects.documents.readArtifact(id,voice.audio_ref),media=await probeBytes(bytes,'wav',{signal:ctx.signal});if(!media.audio||media.duration<2||media.duration>15)throw new TypeError('音色样本需为2～15秒音频');seconds+=media.duration;options.referenceAudios.push(`data:audio/wav;base64,${(await voiceReference(bytes,{signal:ctx.signal})).toString('base64')}`)}
         if(seconds>15.05)throw new TypeError('音色参考合计不能超过15秒')
       }
     }else if(mode==='first_frame'){options.inputReference=await imageUrl(clip.first_image_id);if(clip.last_image_id)options.lastFrame=await imageUrl(clip.last_image_id)}

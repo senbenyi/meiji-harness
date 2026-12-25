@@ -20,3 +20,6 @@
 .collapsed .workspace-content>header{padding:6px 0;justify-content:center}
 
 @container(min-width:420px){.workspace-content>header{padding-inline:14px;gap:16px}.panel-heading{gap:14px}.title-row{gap:6px}.record-shortcuts{gap:8px}.record-shortcuts button{padding-inline:7px}.collapsed .workspace-content>header{padding-inline:0}}
+.panel-heading .video-test-open{padding:3px 8px;border:1px solid #555;border-radius:6px;background:#111;color:#fff;font-size:12px;line-height:18px}.panel-heading .video-test-open:hover{background:#222;border-color:#fff}.panel-heading .video-test-open:focus-visible{outline:2px solid #fff;outline-offset:2px}.panel-heading .video-test-open[aria-current=page]{border-color:#dfc196;color:#dfc196}
+/* 窄面板放不下全部入口时换行，避免“任务记录”被裁掉。 */
+@container(max-width:460px){.panel-heading{flex-wrap:wrap;row-gap:6px}.panel-heading>.record-shortcuts{margin-left:0}}

@@ -18,7 +18,8 @@ async function held(t){
 
 test('分镜的文本模型执行中即可生成资产图：图片先完成，两边结果都保留；其他步骤仍被拒绝',async t=>{
   const f=await held(t);for(const stage of ['source_analysis','script_adaptation'])await f.run(stage)
-  await assert.rejects(f.run('asset_preparation'),/请先完成文字分镜/)
+  await f.projects.documents.mutate(f.context.projectId,p=>{p.node_states.asset_design.status='empty';return p});await assert.rejects(f.run('asset_preparation'),/请先完成资产设定/)
+  await f.projects.documents.mutate(f.context.projectId,p=>{p.node_states.asset_design.status='confirmed';return p})
   const text=f.pause('shot_design'),shots=await f.start('shot_design');await text.entered
   const images=await f.start('asset_preparation'),done=await f.production.wait(images.group_id)
   assert.equal(done.status,'completed',done.reason)
@@ -30,6 +31,14 @@ test('分镜的文本模型执行中即可生成资产图：图片先完成，�
   await assert.rejects(f.start('script_adaptation',{regenerate:true}),error=>error.code==='PROJECT_ACTIVE','文本任务之间仍然一次一个')
   text.open();assert.equal((await f.production.wait(shots.group_id)).status,'completed')
   p=await f.project();assert.deepEqual(p.asset_library.scenes[0].image_ids,scene);assert.deepEqual(p.asset_library.characters[0].image_ids,person);assert.equal(p.shot_design.shots.length,2)
+})
+
+test('资产设定完成、还没做分镜时就能出图；重新生成后分片编排自动用最新一张',async t=>{
+  const f=await held(t);for(const stage of ['source_analysis','script_adaptation','asset_preparation'])await f.run(stage)
+  let p=await f.project();const scene=p.asset_library.scenes[0];assert.equal(p.shot_design.shots.length,0);assert.equal(scene.image_ids.length,1);assert.equal(p.asset_library.characters[0].image_ids.length,1)
+  await f.run('asset_preparation',{target_id:scene.id,regenerate:true});const images=(await f.project()).asset_library.scenes[0].image_ids;assert.equal(images.length,2)
+  await f.run('shot_design');await f.run('clip_arrangement');p=await f.project()
+  assert.equal(p.asset_library.scenes[0].selected_image_id,images[1]);assert.ok(p.shot_design.shots.every(shot=>shot.reference_images.some(row=>row.image_id===images[1])&&!shot.reference_images.some(row=>row.image_id===images[0])))
 })
 
 test('图片生成中可提交文本任务；分别停止互不影响',async t=>{

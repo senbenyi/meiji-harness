@@ -6,6 +6,8 @@ import { createRecordService } from '../records/service.js'
 import { serveRecordRoute } from './record_routes.js'
 import { readFile } from 'node:fs/promises'
 import { createLibraryHttpHandler } from './library_routes.js'
+import { createVideoTestService } from '../video_test/service.js'
+import { createVideoTestRoutes } from './video_test_routes.js'
 import { createScriptWriter } from '../library/script_writer.js'
 import { createModelSettings, modelOptions } from '../settings/model-settings.js'
 
@@ -30,6 +32,7 @@ export function createProjectHttpHandler(tool, { authorize, models = createModel
   const writer = createScriptWriter({ models, record: records.http.record })
   const library = createLibraryHttpHandler(tool, json, writer)
   const production=createProductionRoutes(tool)
+  const videoTests = createVideoTestService({ root: tool.root, models, record: records.http.record }), videoTestRoute = createVideoTestRoutes(videoTests, json)
   const handler = async (req, res) => {
     const url = new URL(req.url, 'http://localhost')
     try {
@@ -47,6 +50,7 @@ export function createProjectHttpHandler(tool, { authorize, models = createModel
         res.writeHead(200, { 'Content-Type': name.endsWith('.css') ? 'text/css' : 'text/javascript', 'Cache-Control': 'no-store' })
         return res.end(bytes)
       }
+      if (url.pathname === '/api/drama/video-tests' || url.pathname.startsWith('/api/drama/video-tests/')) return await videoTestRoute(req, res, url)
       if(await production(req,res,url))return
       if (url.pathname === '/api/drama/library' || url.pathname.startsWith('/api/drama/library/'))
         return await library(req, res, url)
@@ -177,6 +181,6 @@ export function createProjectHttpHandler(tool, { authorize, models = createModel
     }
   }
   let closing
-  handler.dispose = () => { tool.off?.('created', rememberCreation); tool.off?.('updated', forgetCreation); creations.clear(); for (const stream of streams) stream.end(); return closing ||= writer.dispose().then(() => records.dispose()) }
+  handler.dispose = () => { tool.off?.('created', rememberCreation); tool.off?.('updated', forgetCreation); creations.clear(); for (const stream of streams) stream.end(); return closing ||= Promise.all([writer.dispose(), videoTests.dispose()]).then(() => records.dispose()) }
   return handler
 }

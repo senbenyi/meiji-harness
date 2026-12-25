@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {bindReferences} from '../src/node_box/reference_binding/runtime/pipeline.js'
+import {replacedReferences} from '../src/node_box/asset_preparation/ui/asset-definition.js'
 function project(){return {asset_library:{characters:[{id:'person',name:'巴比堪',image_ids:['img_person'],selected_image_id:null}],scenes:[{id:'place',name:'炮场',image_ids:['img_place'],selected_image_id:null}],props:[],character_looks:[]},shot_design:{shots:[{id:'private_shot',sequence:1,revision:1,characters:[{character_id:'person',look_id:null}],scene_id:'place',props:[],reference_images:[]}]},node_states:{asset_preparation:{product_revision:3}}}}
 
 test('唯一候选直接选用并绑定，原文档不变',()=>{
@@ -15,9 +16,16 @@ test('有多个候选但已选图时保留用户选择',()=>{
  const bound=bindReferences(p);assert.equal(bound.shot_design.shots[0].reference_images[0].image_id,'img_alternative');assert.equal(bound.asset_library.characters[0].selected_image_id,'img_alternative')
 })
 
-test('多候选未选择时明确提示，不半保存之前已确定的素材',()=>{
- const p=project();p.asset_library.scenes[0].image_ids.push('img_other');const before=structuredClone(p)
- assert.throws(()=>bindReferences(p),/镜头 1 的炮场有多张候选图片/);assert.deepEqual(p,before)
+test('有多张图又没有选用时，自动用最新一张，不报错',()=>{
+ const p=project();p.asset_library.scenes[0].image_ids.push('img_newest');const before=structuredClone(p),bound=bindReferences(p)
+ assert.deepEqual(bound.shot_design.shots[0].reference_images.map(r=>r.image_id),['img_person','img_newest']);assert.equal(bound.asset_library.scenes[0].selected_image_id,'img_newest');assert.deepEqual(p,before)
+})
+
+test('列出镜头里仍是旧图的素材：换图、新增图和移除图都算，未变的不列',()=>{
+ const bound=bindReferences(project()),shots=bound.shot_design.shots;assert.deepEqual(replacedReferences(bound,shots),[])
+ const scene=structuredClone(bound);scene.asset_library.scenes[0].image_ids.push('img_new');scene.asset_library.scenes[0].selected_image_id='img_new';assert.deepEqual(replacedReferences(scene,shots),['炮场'])
+ const removed=structuredClone(bound);Object.assign(removed.asset_library.characters[0],{image_ids:[],selected_image_id:null});assert.deepEqual(replacedReferences(removed,shots),['巴比堪'])
+ const none=project();none.asset_library.scenes[0].image_ids=[];const without=bindReferences(none);without.asset_library.scenes[0].image_ids=['img_place'];assert.deepEqual(replacedReferences(without,without.shot_design.shots),['炮场'])
 })
 
 test('核心资产可选：无图的素材不绑定也不报错，全部无图时镜头没有参考；参考未变不升镜头版本',()=>{

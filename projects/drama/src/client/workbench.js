@@ -16,6 +16,7 @@ export function currentSessionId() {
 
 export function mount(root, { getSessionId = currentSessionId, fetcher = globalThis.fetch, Events = globalThis.EventSource,
   selectSession = id => { localStorage.setItem('dsh.sessions.current', JSON.stringify({ sessionId: id })); window.location.reload() },
+  loadVideoTest = () => import('./ui/video-test.js'),
 } = {}) {
   const header = element('header', '', 'bar'), nav = element('nav', '', 'actions'),
     library = element('button', '片库', 'library'), settings = element('button', '设置', 'settings'),
@@ -27,7 +28,9 @@ export function mount(root, { getSessionId = currentSessionId, fetcher = globalT
   create.title = '创建短剧'
   create.setAttribute('aria-label', '创建短剧')
   const titleRow = element('div', '', 'title-row')
-  titleRow.append(brand, create)
+  const videoTest = element('button', '视频测试', 'video-test-open')
+  videoTest.type = 'button'
+  titleRow.append(brand, create, videoTest)
   httpRecords.type = taskRecords.type = 'button'
   shortcuts.append(httpRecords, taskRecords)
   heading.append(titleRow, shortcuts)
@@ -40,6 +43,8 @@ export function mount(root, { getSessionId = currentSessionId, fetcher = globalT
   let session, stream, deletingSession = null, version = 0, disposed = false, switching = null, project = null, page = 'home', modelSettings = null, modelOptions = null, settingsTicket = 0
   let settingsReturnPage = 'home', libraryReturnPage = 'home', disposeLibrary, recordView
   let disposeWriter = null, scriptDraft = newScriptDraft()
+  let disposeVideoTest = null
+  const videoTestState = {}
   const libraryState = { tab: 'assets', category: 'scripts' }
   let projectView, projectViewId, sessionReady = false, eventCursor = null
   const projectStates = new Map()
@@ -130,8 +135,13 @@ export function mount(root, { getSessionId = currentSessionId, fetcher = globalT
     modelSettings = result.settings
   }
   const paint = () => {
+    if (page === 'video-test') videoTest.setAttribute('aria-current', 'page')
+    else videoTest.removeAttribute('aria-current')
     // 创作页自己维护输入与进度，实时更新不重建页面。
     if (page === 'script' && disposeWriter) return
+    if (page === 'video-test' && disposeVideoTest) return
+    disposeVideoTest?.()
+    disposeVideoTest = null
     disposeWriter?.()
     disposeWriter = null
     if (page !== 'project' || !project || projectViewId !== project.basic_info.id) clearProject()
@@ -162,7 +172,7 @@ export function mount(root, { getSessionId = currentSessionId, fetcher = globalT
       const settingsPage = renderSettings(content, {
         settings: modelSettings,
         saveSettings,
-        back: () => { page = ['library', 'http', 'tasks', 'script'].includes(settingsReturnPage) ? settingsReturnPage : project ? 'project' : 'home'; paint() },
+        back: () => { page = ['library', 'http', 'tasks', 'script', 'video-test'].includes(settingsReturnPage) ? settingsReturnPage : project ? 'project' : 'home'; paint() },
       })
       if (modelSettings) renderModelSettings(settingsPage, { settings: modelSettings, modelOptions, saveSettings, titles: { session: '主 Agent' } })
       return
@@ -174,10 +184,21 @@ export function mount(root, { getSessionId = currentSessionId, fetcher = globalT
       })
       return
     }
+    if (page === 'video-test') {
+      // 页面代码在首次打开时加载；表单内容和已选文件留在 videoTestState。
+      let view = null, closed = false
+      disposeVideoTest = () => { closed = true; view?.dispose() }
+      content.replaceChildren(element('p', '加载中…', 'meta'))
+      void loadVideoTest().then(({ renderVideoTest }) => {
+        if (closed) return
+        view = renderVideoTest(content, { state: videoTestState, request, back: () => { page = project ? 'project' : 'home'; paint() } })
+      }).catch(() => { if (!closed) content.replaceChildren(element('p', '视频测试页面加载失败，请重启面板服务后刷新页面', 'error')) })
+      return
+    }
     if (page === 'library') {
       if (!status.querySelector('button') && status.textContent.includes('短剧已删除')) status.replaceChildren()
       disposeLibrary = renderLibrary(content, { state: libraryState, request, back: () => {
-        page = ['settings', 'http', 'tasks', 'script'].includes(libraryReturnPage) ? libraryReturnPage : project ? 'project' : 'home'
+        page = ['settings', 'http', 'tasks', 'script', 'video-test'].includes(libraryReturnPage) ? libraryReturnPage : project ? 'project' : 'home'
         paint()
       }, openProject: id => {
         page = 'project'
@@ -291,7 +312,7 @@ export function mount(root, { getSessionId = currentSessionId, fetcher = globalT
     if (!session) {
       project = null
       status.textContent = starting ? '正在准备会话…' : '开始会话后即可创建短剧'
-      if (!['settings', 'library', 'http', 'tasks', 'script'].includes(page)) page = 'home'
+      if (!['settings', 'library', 'http', 'tasks', 'script', 'video-test'].includes(page)) page = 'home'
       paint()
       return
     }
@@ -301,7 +322,7 @@ export function mount(root, { getSessionId = currentSessionId, fetcher = globalT
     sessionReady = true
     project = snapshot.project
     executionStates = snapshot.execution_states || {}
-    if (!['settings', 'library', 'http', 'tasks', 'script'].includes(page)) page = project ? 'project' : 'home'
+    if (!['settings', 'library', 'http', 'tasks', 'script', 'video-test'].includes(page)) page = project ? 'project' : 'home'
     if (recordView && ['http', 'tasks'].includes(page)) await recordView.refresh()
     else paint()
     syncEvents()
@@ -353,6 +374,7 @@ export function mount(root, { getSessionId = currentSessionId, fetcher = globalT
   httpRecords.onclick = () => { page = 'http'; paint() }
   taskRecords.onclick = () => { page = 'tasks'; paint() }
   create.onclick = openCreate
+  videoTest.onclick = () => { page = 'video-test'; paint() }
   library.onclick = () => {
     if (page !== 'library') libraryReturnPage = page
     page = 'library'
@@ -373,5 +395,5 @@ export function mount(root, { getSessionId = currentSessionId, fetcher = globalT
   }
   follow()
   const timer = setInterval(follow, 500)
-  return { refresh, dispose() { disposed = true; version++; root.ownerDocument.removeEventListener('click', newSessionClick, true); clearInterval(timer); stream?.close(); disposeLibrary?.(); disposeWriter?.(); recordView?.dispose(); clearProject(); root.replaceChildren() } }
+  return { refresh, dispose() { disposed = true; version++; root.ownerDocument.removeEventListener('click', newSessionClick, true); clearInterval(timer); stream?.close(); disposeLibrary?.(); disposeWriter?.(); disposeVideoTest?.(); recordView?.dispose(); clearProject(); root.replaceChildren() } }
 }

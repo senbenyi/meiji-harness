@@ -1,7 +1,11 @@
+import {deliveryWords,voiceWords} from './voice_words.js'
+
 // 视频提示词由程序组装：模型只写每个镜头的画面描述，结构、切镜、对白、声音和多模态说明全部由程序按分片资料生成。
 
 const stamp=value=>{const ms=Math.round(value*1000);return `${String(Math.floor(ms/60000)).padStart(2,'0')}:${String(Math.floor(ms/1000)%60).padStart(2,'0')}.${String(ms%1000).padStart(3,'0')}`}
 const sentence=text=>{const value=String(text||'').trim();return !value?'':/[。！？.!?]$/.test(value)?value:value+'。'}
+// “旁白为画外音”这类说明不是画面，写进正文会被念出来。
+const withoutNarration=text=>String(text||'').replace(/[^，。！？；]*(?:旁白|画外音)[^，。！？；]*[，。！？；]?/g,'').replace(/，+$/,'')
 // 特效是画面信息，写进镜头描述，不能混进环境声；“无”之类的占位不写。
 const visualEffect=text=>/^(?:无|没有|N\/A)[。.]?$/i.test(String(text||'').trim())?'':text
 const unique=list=>[...new Set(list.map(row=>String(row||'').trim()).filter(Boolean))]
@@ -54,12 +58,22 @@ export function visibleWardrobe({description='',costume=''},shotSize=''){
  return {hair:parts(description).filter(row=>/发(?!福|胖|育)|刘海|妆/.test(row)&&!/^(?:适?用于|用在)/.test(row)),costume:shown.length?shown:all}
 }
 
-/** 对白前的发声说明：说话人在本片第一次开口时写明是否画外音和固定音色，之后只写这一句的情绪、语速和音量。 */
-function dialogueLine(material,line,mode,{first=false,offScreen=false}={}){
- const speaker=material.speakers.find(row=>row.character_id===line.speaker_id),language=/[\u3400-\u9fff]/.test(line.text)?'Chinese':'Original language'
- const delivery=line.delivery||{},voice=String(speaker.voice_profile?.description||'').trim().replace(/[。；;，,\s]+$/,'')
- const manner=unique([offScreen&&'画外音',first&&voice&&`音色：${voice}`,delivery.emotion,delivery.pace&&`语速${delivery.pace}`,delivery.volume&&`音量${delivery.volume}`]).join('，')
- return `${mode==='reference'&&speaker.subject?speaker.subject+' ':''}${speaker.label}${manner?`（${manner}）`:''}：<d>[${language}] ${line.text}</d>`
+/**
+ * 对白前的发声说明全部用英文：谁在说、是否画外音、固定音色、用普通话说，以及这一句的情绪、语速和音量。
+ * 写成中文时，不论放在台词旁边还是主体定义里，模型都可能把说明念进台词。
+ */
+function dialogueLine(material,line,mode,offScreen=false){
+ const speaker=material.speakers.find(row=>row.character_id===line.speaker_id),chinese=/[\u3400-\u9fff]/.test(line.text)
+ const voice=voiceWords(speaker.voice_profile?.description),delivery=deliveryWords(line.delivery)
+ const role=[offScreen&&'as an off-screen narrator',voice&&`with a ${voice} voice`].filter(Boolean).join(' ')
+ return `${mode==='reference'&&speaker.subject?speaker.subject+' ':''}${speaker.label}${role?`, ${role},`:''} says${chinese?' in standard Mandarin':''}${delivery?`, ${delivery}`:''}: <d>[${chinese?'Chinese':'Original language'}] ${line.text}</d>`
+}
+
+/** 画外音：人物不出镜，或本人出镜但这一句是旁白（写在语气或只有一个说话人的动作里）。 */
+function narrated(shot,beat,line){
+ if(shot.characters?.find(actor=>actor.character_id===line.speaker_id)?.presence==='voice_only')return true
+ const text=[line.delivery?.emotion,new Set(beat.dialogues.map(row=>row.speaker_id)).size===1&&beat.action].filter(Boolean).join('，')
+ return /旁白|画外音/.test(text)
 }
 
 /** 给模型的节拍清单：每个节拍写一段画面；镜头合并、镜头语言和对白由程序处理。 */
@@ -92,13 +106,12 @@ export function assemblePrompt(unit,draft,{visual_style=''}={}){
   worn.set(row.subject,state)
   return [costume.length&&`穿着${costume.join('，').replace(/下身(?:是|为|穿着?|搭配?)?/g,'')}`,...hair].filter(Boolean).join('，')
  }
- const spoken=new Set()
  const people=unit.mode==='reference'?(material.subjects||[]).filter(subject=>subject.sources?.some(source=>['characters','character_looks'].includes(source.kind))):[]
  const blocks=plan.map((row,index)=>{
   const onScreen=people.filter(subject=>row.shot.characters?.some(actor=>actor.character_id===subject.asset_id&&actor.presence!=='voice_only')).map(subject=>subject.label)
   const head=index?`[Shot ${index+1}] At ${stamp(row.start)}, `:'[Shot 1] '
   const first=row.beats[0],camera=sentence(cleanVisual(unique([first.shot_size,...cameraText([first.camera,first.camera_movement,first.composition],people,onScreen),...row.beats.map(beat=>visualEffect(beat.effects))]).join('，')))
-  const visuals=row.beats.map(beat=>sentence(cleanVisual(texts[at++]))||sentence(beat.action))
+  const visuals=row.beats.map(beat=>sentence(cleanVisual(withoutNarration(texts[at++])))||sentence(withoutNarration(beat.action)))
   for(const item of wardrobe.filter(item=>item.shot_id===row.shot.id)){
    // 画面写的是人物名字时，把第一处换成编号，避免同一人写成两个人。
    if(!visuals.some(text=>text.includes(item.subject)))for(const name of item.names||[]){const at=visuals.findIndex(text=>text.includes(name));if(at>=0){visuals[at]=visuals[at].replace(name,()=>item.subject);break}}
@@ -110,17 +123,17 @@ export function assemblePrompt(unit,draft,{visual_style=''}={}){
    if(target<0)visuals[0]=`${item.subject}${text}。${visuals[0]}`
    else visuals[target]=visuals[target].replace(item.subject,()=>`${item.subject}（${text}）`)
   }
-  const parts=row.beats.map((beat,beatIndex)=>{const visual=visuals[beatIndex];return [visual,...beat.dialogues.map(line=>{const first=!spoken.has(line.speaker_id);spoken.add(line.speaker_id);return dialogueLine(material,line,unit.mode,{first,offScreen:row.shot.characters?.find(actor=>actor.character_id===line.speaker_id)?.presence==='voice_only'})})].filter(Boolean).join(' ')})
+  const parts=row.beats.map((beat,beatIndex)=>{const visual=visuals[beatIndex];return [visual,...beat.dialogues.map(line=>dialogueLine(material,line,unit.mode,narrated(row.shot,beat,line)))].filter(Boolean).join(' ')})
   return head+camera+parts.join(' ')
  })
  const lead=sentence(visual_style)
  const body=[lead,...blocks].filter(Boolean).join('\n')
  const beats=material.shots.flatMap(shot=>shot.beats)
- // 环境声逐句相接；末尾固定说明它贯穿全片，有对白时垫在人声下面，否则模型会在两句话之间留出死寂。
- const soundscape=unique(beats.map(beat=>beat.soundscape)).map(sentence).join('')||'符合画面地点的自然环境声。'
- const bed=beats.some(beat=>beat.dialogues.length)?'The ambience plays continuously from the first frame to the last, stays underneath the voice, and remains clearly audible in every pause between sentences.':'The ambience is full and clear, and plays continuously from the first frame to the last at the natural level of the location.'
+ // 视频里只生成台词和与画面同步的动作声；人群、车流等持续底声由后期按场景铺，视频模型生成的底声发闷，而且每片音量不同，接不上。
+ const actions=unique(beats.map(beat=>beat.soundscape)).map(sentence).join('')||'只有画面里动作发出的自然声音。'
+ const close='Recorded close and clean: only sounds made by the visible actions are heard, crisp, natural and in sync with the picture, over a very quiet background.'
  const music=unique(beats.map(beat=>beat.music)).join('；')
- const sound={overall_soundscape:`${soundscape} ${bed}`,non_diegetic_music:music||'N/A'}
+ const sound={overall_soundscape:`${actions} ${close}`,non_diegetic_music:music||'N/A'}
  if(unit.mode!=='reference')return {integrated_multimodal_description:body,...sound}
  const appears=label=>{const shots=plan.map((row,index)=>index+1).filter(index=>blocks[index-1].includes(label));return shots.length?shots.map(n=>`[Shot ${n}]`).join(', '):'[Shot 1]'}
  const subject_definitions=[

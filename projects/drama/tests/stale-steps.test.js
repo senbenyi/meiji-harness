@@ -52,3 +52,11 @@ test('会话修改整体视觉风格：只改这一项，已有提示词标为�
  assert.deepEqual(p.stale_steps.map(row=>[row.stage,row.reason]),[['video_prompt','视觉基调已修改']])
  await assert.rejects(tool.execute({visual_style:'霓虹色彩浓郁，灯光层次丰富'},exec('style-2')),/完全相同/)
 })
+
+test('后台正在整理记忆时编辑会等它完成再保存，不报“任务正在执行”',async t=>{
+ const f=await fixture(t),id=f.context.projectId,memory=f.production.memoryMaintenance;let done,saved=false
+ memory.background.set(id,new Promise(resolve=>{done=resolve}))
+ const work=new VisualStyleTool(f.projects).execute({visual_style:'冷色夜景'},{agent:{session:{id:f.context.sessionId}},callId:'style-wait'}).then(()=>{saved=true})
+ await new Promise(resolve=>setTimeout(resolve,100));assert.equal(saved,false)
+ memory.background.delete(id);done();await work;assert.equal((await f.project()).basic_info.visual_style,'冷色夜景')
+})

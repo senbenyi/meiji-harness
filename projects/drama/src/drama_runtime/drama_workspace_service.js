@@ -351,6 +351,8 @@ export class ProjectWorkspaceService extends EventEmitter {
   async edit(command, { sessionId, projectId, requestId = randomUUID() } = {}) {
     const project = await this.context(sessionId, projectId);
     projectId = project.basic_info.id;
+    // 对话结束后会在后台整理记忆，与制作任务一样等它完成，不把紧接着的编辑拒绝掉。
+    await this.production?.memoryMaintenance?.settled(projectId);
     this.#assertEditable(projectId, command);
     const stage = command.stage || command.node_type || "project";
     if (!projectStages.some((row) => row.id === stage))

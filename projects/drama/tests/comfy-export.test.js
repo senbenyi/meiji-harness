@@ -44,13 +44,28 @@ test('导出 ComfyUI ZIP：有提示词的分片生成工作流，缺提示词�
  assert.match(skipped.get('使用说明.txt').toString(),/尚未生成提示词，已跳过/)
 })
 
+function silentWav(seconds,rate=16000){
+ const data=Buffer.alloc(seconds*rate*2),head=Buffer.alloc(44)
+ head.write('RIFF',0);head.writeUInt32LE(36+data.length,4);head.write('WAVEfmt ',8);head.writeUInt32LE(16,16);head.writeUInt16LE(1,20);head.writeUInt16LE(1,22);head.writeUInt32LE(rate,24);head.writeUInt32LE(rate*2,28);head.writeUInt16LE(2,32);head.writeUInt16LE(16,34);head.write('data',36);head.writeUInt32LE(data.length,40)
+ return Buffer.concat([head,data])
+}
+
+test('音色样本发送前垫一层很轻的环境声，时长不变，完全静音处也有声音',async()=>{
+ const {voiceReference}=await import('../src/node_box/video_render/runtime/voice_reference.js')
+ const {probeBytes}=await import('../src/shared/media/media.js')
+ const output=await voiceReference(silentWav(8)),media=await probeBytes(output,'wav')
+ assert.equal(media.audio.channels,1);assert.ok(Math.abs(media.duration-8)<0.05)
+ const start=output.indexOf('data')+8,rms=(from,to)=>{let sum=0,count=0;for(let i=start+from*96000;i<start+to*96000;i+=2){sum+=output.readInt16LE(i)**2;count++}return Math.sqrt(sum/count)/32768}
+ for(const at of [0,3,7])assert.ok(rms(at,at+1)>0.005&&rms(at,at+1)<0.1)
+})
+
 test('多模态和首尾帧导出带上对应素材文件',async()=>{
- const png=Buffer.from('png'),wav=Buffer.from('wav')
+ const png=Buffer.from('png'),wav=silentWav(2)
  const project={basic_info:{id:'p',name:'素材',aspect_ratio:'16:9'},script_adaptation:{data:{episodes:[{id:'e1',title:'一'}]}},shot_design:{shots:[{id:'s1',episode_id:'e1'},{id:'s2',episode_id:'e1'}]},clip_arrangement:{clips:[{id:'c1',sequence:1,duration_seconds:5,mode:'first_frame',first_image_id:'img_first',last_image_id:'img_last',sources:[{shot_id:'s1'}]},{id:'c2',sequence:2,duration_seconds:5,mode:'reference',sources:[{shot_id:'s2'}]}]},video_prompt:{items:[{clip_id:'c1',mode:'first_frame',prompt_ref:'a',reference_images:[],voice_references:[]},{clip_id:'c2',mode:'reference',prompt_ref:'b',reference_images:[{image_id:'img_ref'}],voice_references:[{audio_ref:'voice.wav'}]}]}}
  const documents={readArtifact:async(_,ref)=>Buffer.from(ref==='voice.wav'?wav:ref==='a'?'首尾帧正文':'参考正文')}
  const images={read:async id=>Buffer.from(id)}
  const packed=await comfyExport({documents,images,project,lora:'turbo'}),files=readZip(packed.bytes)
- assert.equal(files.get('input/clip1_first.png').toString(),'img_first');assert.equal(files.get('input/clip2_picture_1.png').toString(),'img_ref');assert.equal(files.get('input/clip2_audio_1.wav').toString(),'wav')
+ assert.equal(files.get('input/clip1_first.png').toString(),'img_first');assert.equal(files.get('input/clip2_picture_1.png').toString(),'img_ref');assert.equal(files.get('input/clip2_audio_1.wav').toString('ascii',0,4),'RIFF')
  assert.equal(workflowOf(files,'首尾帧.json').nodes.find(node=>node.type==='LoadImage').widgets_values[0],'clip1_first.png')
  assert.equal(workflowOf(files,'参考生视频.json').nodes.find(node=>node.type==='LoadAudio').widgets_values[0],'clip2_audio_1.wav')
  assert.equal(png.length,3)

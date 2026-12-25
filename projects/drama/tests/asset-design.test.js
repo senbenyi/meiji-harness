@@ -214,3 +214,19 @@ test('按集执行资产设定：用户要求修改的已有资产列入updated_
  const person=compileCandidate(unit,p,{assets:{characters:[{name:'武松',description:'三十岁男子',voice_description:'清亮'}],clothing:[],props:[],scenes:[]},updated_assets:['武松']},asked),after=structuredClone(p)
  applyCandidate(after,unit,person);assertProjectDocument(after);assert.deepEqual(after.asset_library.characters[0].voice_profile,{description:'清亮',reference_audio_ref:'artifacts/voice.wav',revision:2});assert.equal(after.asset_library.characters[0].description,'三十岁男子')
 })
+
+test('整剧提取不把只因旧分镜暂留的道具给模型看，同名重新收录仍沿用原ID',async()=>{
+ const {prepareUnit}=await import('../src/node_box/asset_design/runtime/pipeline.js')
+ const p=project();p.asset_library.props.push(asset('stick','哨棒'));p.asset_retention.ids=['basket']
+ p.asset_library.character_looks=[{...asset('look_ws','武松常服'),character_id:'wusong',prop_ids:['basket'],costume:'黑衣'}]
+ const self={projects:{documents:{readArtifact:async()=>Buffer.from('正文'),writeArtifact:async()=>'u'}}},ctx={signal:new AbortController().signal}
+ for(const input of [{},{asset_kind:'props'}]){
+  const [unit]=await prepareText({},p,input),{unit:{material}}=await prepareUnit.call(self,ctx,p,unit)
+  assert.deepEqual(material.asset_library.props.map(row=>row.name),['哨棒'])
+  assert.equal(material.asset_library.character_looks.length,1,'造型仍提供');assert.doesNotMatch(JSON.stringify(material),/竹筐/)
+  assert.match(material.instruction,/只看改编剧本的正文和场次/);assert.doesNotMatch(material.instruction,/分镜/)
+ }
+ const [unit]=await prepareText({},p,{asset_kind:'props'})
+ const compiled=compileCandidate(unit,p,{assets:{props:[{name:'竹筐',description:'竹编'}]}})
+ assert.equal(compiled.assets.props[0].id,'basket')
+})

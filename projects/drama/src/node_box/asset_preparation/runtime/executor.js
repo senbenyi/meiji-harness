@@ -4,10 +4,9 @@ import {uid,readJSON} from '../../shared/production/execution_support.js'
 import {findAsset,requiredAssets,designedAssets,preparationState} from './assets.js'
 import {actionRules} from '../../shared/agent/rules.js'
 import {assetPrompt,assetDefinition,relatedAssets,kindNames} from './prompt.js'
+import {currentImageId,shotsVoided} from '../ui/asset-definition.js'
 
 const hasAsset=(project,id)=>Object.values(project.asset_library).some(rows=>rows.some(row=>row.id===id))
-/** 造型参考用图：已选图，或仅有的一张候选。 */
-const referenceImage=asset=>asset.selected_image_id||(asset.image_ids.length===1?asset.image_ids[0]:null)
 
 /** 一个出图单元将使用的参考图及缺少的资料；准备阶段展示和实际执行共用，保证两处一致。
  * 规则：已导入的参考图始终用于本次出图；重出时原图排在最前。没有原图时，造型以人物图为参考，人物或缺图的造型以该人物已有的造型图为参考，保持同一张脸。造型另带道具的图。 */
@@ -17,12 +16,12 @@ export function referencePlan(project,kind,asset,related,unit,model){
   // 同一人物的其他图：先人物图，再第一套已有图片的造型，保持同一张脸。
   const personId=kind==='characters'?asset.id:kind==='character_looks'?asset.character_id:null
   const siblings=personId&&!baseImageId?[...project.asset_library.characters.filter(row=>row.id===personId).map(row=>['characters',row]),...project.asset_library.character_looks.filter(row=>row.character_id===personId).map(row=>['character_looks',row])]:[]
-  const sibling=siblings.find(([,row])=>row.id!==asset.id&&referenceImage(row))||null
+  const sibling=siblings.find(([,row])=>row.id!==asset.id&&currentImageId(row))||null
   const sources=[...(sibling?[sibling]:[]),...(kind==='character_looks'?related.props.map(row=>['props',row]):[])]
   const referenceRows=[],missing=[]
   // 当前图片模型不支持参考图时忽略参考，按文字定义生成。
   const supportsReferences=['gpt-image','grok-image'].includes(model)
-  for(const [sourceKind,source]of sources){const imageId=referenceImage(source);if(!imageId){missing.push(`${kindNames[sourceKind]}「${source.name}」还没有可用的图片`);continue}if(!supportsReferences)continue;const row=referenceRows.find(item=>item.image_id===imageId);if(row)row.subjects.push({kind:sourceKind,name:source.name});else referenceRows.push({image_id:imageId,subjects:[{kind:sourceKind,name:source.name}]})}
+  for(const [sourceKind,source]of sources){const imageId=currentImageId(source);if(!imageId){missing.push(`${kindNames[sourceKind]}「${source.name}」还没有可用的图片`);continue}if(!supportsReferences)continue;const row=referenceRows.find(item=>item.image_id===imageId);if(row)row.subjects.push({kind:sourceKind,name:source.name});else referenceRows.push({image_id:imageId,subjects:[{kind:sourceKind,name:source.name}]})}
   // 人工参考图只来自导入：造型没有自己的参考图时沿用所属人物的。有原图或同人物图时也带上。
   const manual=project.asset_references.find(row=>row.asset_id===asset.id)||(kind==='character_looks'?project.asset_references.find(row=>row.asset_id===asset.character_id):null)
   if(supportsReferences&&baseImageId){const at=referenceRows.findIndex(row=>row.image_id===baseImageId);if(at>=0)referenceRows.splice(at,1);referenceRows.unshift({image_id:baseImageId,original:true,subjects:[{kind,name:asset.name}]})}
@@ -44,16 +43,15 @@ export const imageAspectRatio=(kind,project)=>['characters','character_looks'].i
 export class ImageProductionExecutor extends UnitProductionExecutor {
   constructor(service){super(service,['asset_preparation'])}
   async createUnits(_ctx,project,input){
-    // 分镜正在执行时不必等它：已有分镜的按镜头引用，还没有分镜的按资产设定。
-    const drafting=project.node_states.shot_design.status!=='confirmed'&&this.projects.activeExecutions?.(project.basic_info.id).some(({task})=>task.metadata.production&&task.node_type==='shot_design')
-    if(project.node_states.shot_design.status!=='confirmed'&&!drafting)throw new TypeError('请先完成文字分镜；人工修改后请点“人工通过”，或通过“审核分镜”')
-    // character_id：该人物的参考图；target_id：单个素材，造型只在这样指定时才单独出图；都没有：镜头用到的全部素材。
-    const targets=input.character_id?[findAsset(project,input.character_id)]:input.target_id?[findAsset(project,input.target_id)]:drafting&&!project.shot_design.shots.length?designedAssets(project):requiredAssets(project)
+    // 资产设定完成后就能出图，不必等分镜；重新提取资产期间，已通过的分镜仍可作为依据。
+    if(!['confirmed','draft'].includes(project.node_states.asset_design.status)&&project.node_states.shot_design.status!=='confirmed')throw new TypeError('请先完成资产设定；未通过时可按意见修改，或点“人工通过”')
+    // character_id：该人物的参考图；target_id：单个素材，造型只在这样指定时才单独出图；都没有：镜头用到的全部素材，还没有分镜或分镜已作废时按资产设定。
+    const targets=input.character_id?[findAsset(project,input.character_id)]:input.target_id?[findAsset(project,input.target_id)]:!project.shot_design.shots.length||shotsVoided(project)?designedAssets(project):requiredAssets(project)
     if(input.character_id&&findAsset(project,input.character_id).kind!=='characters')throw new TypeError('人物不存在')
     if(input.image_requirement!==undefined&&typeof input.image_requirement!=='string')throw new TypeError('图片要求必须为文本')
     // 人工填写的图片要求；素材已有图片时记下原图（已选用的，否则最新一张），重新生成时以它为参考。
     const requirement=(input.image_requirement||'').trim()
-    return targets.filter(({asset})=>(input.regenerate||!asset.selected_image_id&&!asset.image_ids.length)).sort((a,b)=>(a.kind==='character_looks')-(b.kind==='character_looks')).map(({asset})=>({id:uid('unit'),target_id:asset.id,image_id:uid('img'),operation_id:uid('op'),requirement,base_image_id:asset.selected_image_id||asset.image_ids.at(-1)||null}))
+    return targets.filter(({asset})=>(input.regenerate||!asset.selected_image_id&&!asset.image_ids.length)).sort((a,b)=>(a.kind==='character_looks')-(b.kind==='character_looks')).map(({asset})=>({id:uid('unit'),target_id:asset.id,image_id:uid('img'),operation_id:uid('op'),requirement,base_image_id:currentImageId(asset)}))
   }
   /** 在准备结果中记录各单元对应的资产，供面板显示逐项生成状态。 */
   async prepare(ctx){

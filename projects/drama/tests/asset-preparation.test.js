@@ -5,7 +5,7 @@ import {assetPrompt} from '../src/node_box/asset_preparation/runtime/prompt.js'
 import {ImageProductionExecutor,unitMaterials,imageAspectRatio} from '../src/node_box/asset_preparation/runtime/executor.js'
 import {defaultRuleBook} from '../src/node_box/shared/agent/rules.js'
 import {fixture} from './helpers/production-fixture.js'
-import {requiredAssetIds,imageOutdated} from '../src/node_box/asset_preparation/ui/asset-definition.js'
+import {requiredAssetIds,imageOutdated,shotsVoided,outdatedShots} from '../src/node_box/asset_preparation/ui/asset-definition.js'
 import {projectNodeStates} from '../src/shared/production/production_stages.js'
 
 const base=(id,name,description)=>({id,name,description,image_ids:[],selected_image_id:null})
@@ -15,14 +15,14 @@ test('出图提示词只含名称与文字定义，按名称说明参考图，�
  const robe={...base('cloth_1','玄色短打','玄色粗布短衣'),group_key:''},staff=base('prop_1','哨棒','齐眉木棒')
  const look={...base('look_1','打虎装','束发，赶路装束'),character_id:'char_1',prop_ids:['prop_1'],costume:'玄色粗布短衣'}
  const prompt=assetPrompt({kind:'character_looks',asset:look,related:{character,props:[staff]},references:[{image_id:'img_a',subjects:[{kind:'characters',name:'武松'}]}],rules:'规则正文',memory:'记忆正文',instruction:'偏写实'})
- assert.equal(prompt,'单人全身像，画面中只有一个人，正面站立，表情自然，纯色干净背景。外貌年龄与描述的岁数一致。\n人物造型「打虎装」\n这个人是：武松（高大健壮）\n基础特征：束发，赶路装束\n身穿：玄色粗布短衣\n随身携带：哨棒（齐眉木棒）\n\n取景：头顶到鞋底完整入画，双脚和鞋清楚可见，头顶上方和脚下都留出空白。\n\n参照第1张参考图中人物「武松」的样子，只取长相和体型，发型、妆容和衣服按上面写的，成图仍是一幅单一对象的完整画面。\n\n用户要求：偏写实\n\n规则正文\n\n记忆正文')
+ assert.equal(prompt,'单人全身像，正面站立，表情自然，纯色干净背景，头顶到鞋底完整入画，双脚和鞋清楚可见。外貌年龄与描述一致。\n人物造型「打虎装」\n这个人是：武松（高大健壮）\n基础特征：束发，赶路装束\n身穿：玄色粗布短衣\n随身携带：哨棒（齐眉木棒）\n\n参照第1张参考图中人物「武松」的样子，只取长相和体型，发型、妆容和衣服按上面写的，成图仍是一幅单一对象的完整画面。\n\n用户要求：偏写实\n\n规则正文\n\n记忆正文')
  assert.doesNotMatch(prompt,/char_1|cloth_1|prop_1|look_1|img_a|image_ids|selected_image_id|voice|artifacts|[{}"]/)
  const person=assetPrompt({kind:'characters',asset:character})
- assert.match(assetPrompt({kind:'characters',asset:base('c','武大郎/大郎','矮小')}),/人物「武大郎」：矮小。\n/,'斜杠别名只用主名')
- assert.match(person,/^单人全身像，画面中只有一个人，正面站立，表情自然，纯色干净背景。外貌年龄与描述的岁数一致。\n衣着：按这个人的年龄、身份、气质和所处时代，单独搭配一套简单合身的日常衣服和鞋.*露出脖子。\n人物「武松」：高大健壮。\n\n取景：头顶到鞋底完整入画/)
+ assert.match(assetPrompt({kind:'characters',asset:base('c','武大郎/大郎','矮小')}),/人物「武大郎」：矮小。$/,'斜杠别名只用主名')
+ assert.match(person,/^单人全身像，正面站立，表情自然，纯色干净背景，头顶到鞋底完整入画，双脚和鞋清楚可见。外貌年龄与描述一致。\n衣着：按年龄、身份和气质搭配一套简单合身的日常衣服和鞋。\n人物「武松」：高大健壮。$/)
  assert.doesNotMatch(person,/裸/)
  const scene=assetPrompt({kind:'scenes',asset:{...base('scene_1','景阳冈','山林。'),layout:'山道蜿蜒',entrances:'北侧山口',landmarks:'青石'}})
- assert.equal(scene,'一处空无一人的环境全景：一个机位拍到的同一处空间，整幅画面连续完整，光线自然。包含多个区域时只画最主要的一处。\n场景「景阳冈」：山林。\n空间布局：山道蜿蜒\n出入口：北侧山口\n固定地标：青石\n\n取景：没有行人的空景，描述里提到的人群留给视频表现。')
+ assert.equal(scene,'一处空无一人的环境全景，只画一个地点，包含多个区域时画最主要的一处。\n场景「景阳冈」：山林。\n空间布局：山道蜿蜒\n出入口：北侧山口\n固定地标：青石')
  assert.match(assetPrompt({kind:'clothing',asset:{...base('c','校服','蓝白运动服'),group_key:'高二学生'}}),/画面中只有这一套衣服。\n服装「校服」：蓝白运动服。这是高二学生统一穿着的样式。$/)
  assert.match(assetPrompt({kind:'props',asset:base('p','陶罐','粗陶')}),/^单件物品的静物展示，纯色干净背景，画面中只有这一件物品。\n道具「陶罐」：粗陶。$/)
 })
@@ -36,12 +36,24 @@ test('默认出图规则只含图片要求，不追加通用作者/审核者长�
 
 test('一次生成多项时只含人物、场景和道具，仅缺图的目标才生成',async()=>{
  const look={...base('look','造型',''),character_id:'person',prop_ids:[],costume:''}
- const project={node_states:{shot_design:{status:'confirmed'}},asset_library:{characters:[{...base('person','人物','')}],clothing:[],props:[base('prop','道具',''),{...base('ready','已有图',''),image_ids:['img']}],scenes:[base('scene','场景','')],character_looks:[look]},
+ const project={node_states:{asset_design:{status:'confirmed',reason:''},shot_design:{status:'confirmed',reason:''}},asset_library:{characters:[{...base('person','人物','')}],clothing:[],props:[base('prop','道具',''),{...base('ready','已有图',''),image_ids:['img']}],scenes:[base('scene','场景','')],character_looks:[look]},
   shot_design:{shots:[{characters:[{character_id:'person',look_id:'look'}],scene_id:'scene',props:[{prop_id:'prop'},{prop_id:'ready'}]}]}}
  const executor=new ImageProductionExecutor({projects:{}})
  assert.deepEqual((await executor.createUnits({},project,{})).map(unit=>unit.target_id),['scene','person','prop'],'人物出一张参考图，造型用文字换装')
  assert.deepEqual((await executor.createUnits({},project,{target_id:'ready',regenerate:true})).map(unit=>unit.target_id),['ready'])
- project.node_states.shot_design.status='draft';await assert.rejects(executor.createUnits({},project,{}),/请先完成文字分镜/)
+ project.node_states.asset_design.status='rejected';assert.equal((await executor.createUnits({},project,{})).length,3,'分镜已通过时，重新提取资产期间也能出图')
+ project.node_states.shot_design.status='draft';await assert.rejects(executor.createUnits({},project,{}),/请先完成资产设定/)
+})
+
+test('资产设定完成就能出图：没有分镜或分镜已作废时按资产设定，不含不再收录的资产',async()=>{
+ const shot={episode_id:'one',characters:[{character_id:'person',look_id:null}],scene_id:'scene',props:[{prop_id:'retired',holder_character_id:null}],beats:[]}
+ const project={node_states:{asset_design:{status:'confirmed',reason:''},shot_design:{status:'empty',reason:''}},stale_steps:[],asset_retention:{ids:[]},asset_library:{characters:[base('person','人物','')],clothing:[],props:[base('prop','道具','')],scenes:[base('scene','场景',''),base('unused','没有镜头用到的场景','')],character_looks:[]},shot_design:{shots:[]}}
+ const executor=new ImageProductionExecutor({projects:{}}),ids=async input=>(await executor.createUnits({},project,input)).map(unit=>unit.target_id),all=['scene','unused','prop','person']
+ assert.deepEqual(await ids({}),all);assert.deepEqual(await ids({target_id:'person'}),['person'])
+ project.shot_design.shots=[shot];project.node_states.shot_design.status='draft';project.asset_library.props.push(base('retired','旧道具',''));assert.deepEqual(await ids({}),['scene','person','retired'],'分镜可用时只出镜头用到的')
+ project.asset_retention.ids=['retired'];assert.deepEqual(await ids({}),all);assert.equal(shotsVoided(project),true);assert.equal(outdatedShots(project).size,1)
+ project.shot_design.shots[0].props=[];assert.equal(shotsVoided(project),false);project.node_states.shot_design={status:'rejected',reason:'已作废：资产设定重新生成后'};assert.deepEqual(await ids({}),all)
+ project.node_states.shot_design={status:'confirmed',reason:''};assert.equal(outdatedShots(project).size,0);project.stale_steps=[{episode_id:'one',stage:'shot_design',reason:'剧本已修改'}];assert.equal(outdatedShots(project).size,1)
 })
 
 test('真实出图使用精简提示词；进行中显示生成中与排队中，失败只标记失败的那一项并带原因',async t=>{
@@ -57,7 +69,7 @@ test('真实出图使用精简提示词；进行中显示生成中与排队中�
  const states=f.projects.assetImageStates(id);assert.deepEqual(Object.keys(states),[scene.id]);assert.equal(states[scene.id].status,'failed');assert.match(states[scene.id].reason,/测试图片服务失败/)
  const prompts=[];f.models.generateImage=async input=>{prompts.push(input);return original(input)}
  await f.run('asset_preparation');assert.deepEqual(f.projects.assetImageStates(id),{})
- assert.equal(prompts.length,2,'人物只出一张参考图，造型不出图');assert.match(prompts[0].prompt,/^一处空无一人的环境全景：一个机位拍到的同一处空间，整幅画面连续完整，光线自然。包含多个区域时只画最主要的一处。\n场景「营帐」：营帐内部。/);assert.match(prompts[1].prompt,/^单人全身像，画面中只有一个人，正面站立，表情自然，纯色干净背景。外貌年龄与描述的岁数一致。\n衣着：[^\n]+\n人物「张飞」：魁梧勇猛/);assert.doesNotMatch(prompts[1].prompt,/战袍/,'参考图不穿剧情服装')
+ assert.equal(prompts.length,2,'人物只出一张参考图，造型不出图');assert.match(prompts[0].prompt,/^一处空无一人的环境全景，只画一个地点，包含多个区域时画最主要的一处。\n场景「营帐」：营帐内部。/);assert.match(prompts[1].prompt,/^单人全身像，正面站立，表情自然，纯色干净背景，头顶到鞋底完整入画，双脚和鞋清楚可见。外貌年龄与描述一致。\n衣着：[^\n]+\n人物「张飞」：魁梧勇猛/);assert.doesNotMatch(prompts[1].prompt,/战袍/,'参考图不穿剧情服装')
  assert.match(prompts[0].prompt,/一幅完整的单幅画面，主体居中/);assert.doesNotMatch(prompts[0].prompt,/单人|服装|道具|造型/,'场景图的提示词不提其他类别')
  for(const row of prompts)assert.doesNotMatch(row.prompt,/fixture_zhang|fixture_tent|image_ids|selected_image_id|voice_profile|提交当前动作/)
  assert.equal((await f.project()).node_states.asset_preparation.status,'confirmed')
@@ -65,7 +77,7 @@ test('真实出图使用精简提示词；进行中显示生成中与排队中�
 
 test('每个人物只出一张穿简单衣服的参考图；造型不自动出图，单独出过图的用自己的图',async()=>{
  const look=(id)=>({...base(id,id,''),character_id:'person',prop_ids:[],costume:''}),shot=look_id=>({characters:[{character_id:'person',look_id}],scene_id:null,props:[]})
- const project={node_states:{shot_design:{status:'confirmed'}},asset_library:{characters:[base('person','人物','')],clothing:[],props:[],scenes:[],character_looks:[look('look_a'),look('look_b')]},shot_design:{shots:[shot('look_a'),shot('look_b'),shot(null)]}}
+ const project={node_states:{asset_design:{status:'confirmed',reason:''},shot_design:{status:'confirmed',reason:''}},asset_library:{characters:[base('person','人物','')],clothing:[],props:[],scenes:[],character_looks:[look('look_a'),look('look_b')]},shot_design:{shots:[shot('look_a'),shot('look_b'),shot(null)]}}
  assert.deepEqual([...requiredAssetIds(project)],['person'])
  const executor=new ImageProductionExecutor({projects:{}}),ids=async input=>(await executor.createUnits({},project,input)).map(unit=>unit.target_id)
  assert.deepEqual(await ids({}),['person']);assert.deepEqual(await ids({character_id:'person',regenerate:true}),['person']);assert.deepEqual(await ids({target_id:'person'}),['person'])

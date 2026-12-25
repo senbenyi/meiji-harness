@@ -1,3 +1,4 @@
+import {voiceReference} from '../../video_render/runtime/voice_reference.js'
 import {readFile} from 'node:fs/promises'
 import {crc32} from 'node:zlib'
 import {clipEpisodeId} from '../../clip_arrangement/runtime/pipeline.js'
@@ -71,8 +72,8 @@ async function clipMedia({documents,images,project,clip,prompt}){
   if(!prompt.reference_images.length)throw new TypeError(`分片 ${clip.sequence} 缺少参考图`)
   for(const [index,row] of prompt.reference_images.entries())pictures.push(await addImage(row.image_id,`clip${clip.sequence}_picture_${index+1}.png`))
   for(const [index,row] of prompt.voice_references.entries()){
-   const ext=row.audio_ref.endsWith('.mp3')?'mp3':'wav',name=`clip${clip.sequence}_audio_${index+1}.${ext}`
-   files.push({name,bytes:await documents.readArtifact(project.basic_info.id,row.audio_ref)});audios.push(name)
+   const name=`clip${clip.sequence}_audio_${index+1}.wav`
+   files.push({name,bytes:await voiceReference(await documents.readArtifact(project.basic_info.id,row.audio_ref))});audios.push(name)
   }
  }
  return {files,pictures,audios,first:pictures[0],last:clip.mode==='first_frame'?pictures[1]:undefined}
